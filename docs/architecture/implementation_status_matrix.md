@@ -7,11 +7,13 @@ Status is based on executable code, tests, Demo replay and final measurements. I
 | BO | implemented | Real GPR/Matern RecommendationService; cold/hybrid/data-driven tests; legacy facade | `<10` validated samples uses conservative rule mode |
 | Chat/Router | implemented | Persistent sync/NDJSON chat, rule/manual/session routing, Mock/external adapters | Legacy chat service remains for compatibility alongside formal Runtime |
 | Agent Runtime | implemented | AgentRuntime, ToolRegistry, EventBus, timeout/retry/cancel, parallel groups, terminal events | Modular monolith, not distributed execution |
-| Skill | implemented | 45 validated contracts and complete inventory/decision matrix | Deprecated aliases retained one stable cycle |
+| Skill guidance | implemented | 6 optional guidance descriptors; Runtime tools remain independently available | Guidance is non-binding and does not define permissions or an exact trajectory |
 | Domain Packs | implemented | CRL/TGV/film-cooling/cover-glass/surface-texturing tests | Additional processes are future packs |
 | Equipment Memory | implemented | Profiles, immutable revisions, active bounds, override validation | User must provide/calibrate real equipment values |
 | RAG/Literature | implemented | 8,512 corpus chunks, hybrid retrieval, vector-matrix/revision cache, FTS fallback, citations | OCR/visual formula understanding excluded |
 | Knowledge Candidate/Review | implemented | Candidate review plus KnowledgeUseGate, scoped approval/reuse/revoke and append-only actions | Single-user workflow, no RBAC |
+| Process Memory | implemented | Structured retrieval of experiments, approved BO samples, validated rules and reviewed experience with provenance | Literature RAG remains a separate optional source |
+| Human-governed learning | implemented | Result recording creates BO/knowledge candidates; explicit BO approval materializes a training sample | No automatic RAG/rule/sample promotion; model activation remains separate |
 | Trial Cut | implemented | skip/simple/full API, 5/9-point matrices, result evaluation and formal unlock | No real machine execution |
 | Execution Trace | implemented | Monotonic AgentEvent persistence/NDJSON, redaction, duration/cache/retry/fallback | Only public summaries, never hidden reasoning |
 | PowerShell TUI | implemented | Normal/Research/Debug folds, evidence/trial/approval/latency cards | No Web GUI |

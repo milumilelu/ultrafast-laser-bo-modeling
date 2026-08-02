@@ -1,6 +1,6 @@
 # Skill inventory
 
-Contract source: `ultrafast_laser_memory/skills/contracts.yaml` (45 validated contracts).
+Current runtime guidance source: `ultrafast_laser_memory/skills/contracts.yaml` (6 non-binding descriptors). The table below is the preserved pre-refactor inventory used to document migration decisions; its 45 entries are not active runtime permission contracts.
 
 Usage counts are observed rows in the current local `chat_skill_trace`; zero means no persisted call was observed, not proof that the capability is unused.
 

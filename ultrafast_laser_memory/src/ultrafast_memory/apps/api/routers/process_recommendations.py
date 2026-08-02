@@ -36,11 +36,51 @@ class FeedbackRequest(BaseModel):
     replicate_id: str | None = None
 
 
+class BOTrainingApprovalRequest(BaseModel):
+    approved_by: str
+    prior_sample_ids: list[str] = Field(default_factory=list)
+
+
 def _service():
     from ultrafast_agent.process_recommendations import ProcessRecommendationService
 
     init_database()
     return ProcessRecommendationService()
+
+
+@router.get("/bo-candidates/review-queue")
+def list_bo_training_candidates(status: str = "all", limit: int = 100) -> list[dict[str, Any]]:
+    from ultrafast_integrations.storage.process_recommendation_repository import (
+        ProcessRecommendationRepository,
+    )
+
+    init_database()
+    return ProcessRecommendationRepository().list_training_candidates(status, limit)
+
+
+@router.post("/bo-candidates/{candidate_id}/approve")
+def approve_bo_training_candidate(
+    candidate_id: str, request: BOTrainingApprovalRequest
+) -> dict[str, Any]:
+    from ultrafast_agent.process_recommendations import BOTrainingApprovalService
+
+    init_database()
+    try:
+        return BOTrainingApprovalService().approve(
+            candidate_id,
+            request.approved_by,
+            prior_sample_ids=request.prior_sample_ids,
+        )
+    except KeyError as exc:
+        raise HTTPException(
+            404,
+            detail={"code": "candidate_not_found", "message": "candidate not found"},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            409,
+            detail={"code": "candidate_not_approvable", "message": str(exc)},
+        ) from exc
 
 
 @router.post("")

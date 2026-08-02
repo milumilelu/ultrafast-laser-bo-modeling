@@ -26,7 +26,7 @@ skills:
       - 区分直接匹配、可迁移类比和仅供机理参考的证据，并保留来源、审核状态和限制。
       - 无命中、低质量命中或检索失败时如实说明；继续完成可完成的理解、追问或自然回复。
       - 只有证据确实支撑时才用于参数或正式结论，不能把 RAG 命中当作设备边界或 BO 合格样本。
-    tool_hints: [search_knowledge]
+    tool_hints: [retrieve_process_memory, search_knowledge]
 
   - name: process_planning
     version: 4.0.0
@@ -41,19 +41,19 @@ skills:
       - 只加入当前任务相关的路径、能量沉积、焦点、运动、排屑或环境策略。
       - 给出检测项目、成功判据、停止条件、风险、假设和下一轮调整逻辑。
       - 证据或辅助 Tool 不足时明确不确定性，不让侧车失败阻塞方案性回复。
-    tool_hints: [get_equipment_context, search_knowledge, recommend_process_parameters, manage_trial, manage_process]
+    tool_hints: [get_equipment_context, retrieve_process_memory, search_knowledge, recommend_process_parameters, manage_trial, manage_process]
 
   - name: parameter_recommendation
     version: 4.0.0
     purpose: 指导 Main LLM 选择需要推荐的工艺变量，并解释参数来源、不确定性与适用范围。
     when_useful: [第一轮试切参数、BO 推荐、RAG 参数迁移、冷启动证据判断、参数迭代]
     prompt: >-
-      参数推荐遵循 BO、审核 RAG 的证据顺序；这是流程指导，不是 Skill 权限。实际边界与执行权限由 Tool 合同、设备安全约束和用户授权决定。
+      根据当前证据选择 BO、审核 RAG 或组合回退顺序；这是流程指导，不是 Skill 权限。实际边界与执行权限由 Tool 合同、设备安全约束和用户授权决定。
     process_guidance:
       - 先形成与当前任务匹配的 ProcessPlan，并明确本轮真正要控制的变量及角色。
       - 设备范围只用于约束，不能把端点或中点称为推荐值。
       - 为每个参数保留来源、单位、不确定性、验证状态和可用于试切或正式加工的范围。
-      - BO 与审核 RAG 均不足时说明证据缺口，不生成没有来源的数值候选。
+      - 显式选择与任务相符的 source_strategy；BO 与审核 RAG 均不足时说明证据缺口，不生成没有来源的数值候选。
       - 参数侧车失败时返回证据缺口和安全下一步，不撤销任务理解，也不阻止自然对话。
     tool_hints: [get_equipment_context, recommend_process_parameters]
 

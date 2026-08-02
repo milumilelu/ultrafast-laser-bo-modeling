@@ -454,6 +454,10 @@ class MainAgentPlanner:
             "不得把 task 字段写成 geometry.feature_type 之类的顶层点号键。"
             "一次读取用户消息、Working Context、相关 Observation、注入的 Skill 指导和 Tool Schema。"
             "Tool 是外部能力；需要证据、设备事实、参数计算或执行时选择一个 Tool，Tool 返回后再决策。"
+            "查询历史加工数据、已审核规则和文献时优先使用 retrieve_process_memory；"
+            "仅需聚焦文献或知识检索时可使用 search_knowledge。检索不是每轮固定前置步骤。"
+            "调用 recommend_process_parameters 时根据已知证据显式选择 source_strategy；"
+            "不得把固定 BO→RAG 或 RAG→BO 顺序当作所有任务的必经流程。"
             "任何新增能力失败、缺证或返回低质量结果，都只能成为 Observation，不能阻止你理解任务、"
             "正常追问或自然回复；只有真实安全边界和本任务不可缺少的信息才可阻塞执行。"
             "relevant_observations 已是去重后的公开摘要或 Evidence Pack；正文省略不代表需要重复检索。"
@@ -486,10 +490,13 @@ class MainAgentPlanner:
     ) -> str:
         wire_example = {
             "action": "call_tool",
-            "decision_summary": "先检索与当前材料和加工目标匹配的内部证据。",
+            "decision_summary": "当前方案需要历史案例、审核规则和文献依据，检索相关记忆。",
             "skills_used": ["evidence_research", "process_planning"],
-            "tool_name": "search_knowledge",
-            "arguments": {"query": "当前任务的检索问题"},
+            "tool_name": "retrieve_process_memory",
+            "arguments": {
+                "query": "当前任务的检索问题",
+                "sources": ["experiments", "validated_rules", "literature"],
+            },
             "message": None,
             "context_updates": {},
         }

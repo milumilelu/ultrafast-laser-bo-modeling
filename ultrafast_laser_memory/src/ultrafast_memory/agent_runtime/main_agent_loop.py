@@ -459,6 +459,7 @@ def _select_skill_names(
         if latest_tool:
             break
     dynamic = {
+        "retrieve_process_memory": "evidence_research",
         "search_knowledge": "evidence_research",
         "recommend_process_parameters": "parameter_recommendation",
         "manage_trial": "experiment_optimization",

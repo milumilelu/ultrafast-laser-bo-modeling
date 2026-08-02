@@ -126,10 +126,13 @@ class BOTrainingApprovalService:
         eligibility = candidate["eligibility_report"]
         if not eligibility.get("eligible"):
             raise ValueError("ineligible feedback candidate cannot be approved")
+        validated_prior_ids = self.repository.require_training_samples(
+            prior_sample_ids or []
+        )
         approval = self.repository.approve_training_candidate(candidate_id, approved_by)
         payload = candidate["candidate"]
         dataset = self.registry.register_dataset(
-            [*(prior_sample_ids or []), approval["sample_id"]],
+            [*validated_prior_ids, approval["sample_id"]],
             {
                 "task_id": payload.get("task_id"),
                 "recommendation_id": payload.get("recommendation_id"),

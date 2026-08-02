@@ -2,9 +2,9 @@
 
 ## 项目目标
 
-本项目提供一个可审计、可离线降级的超快激光加工模块化单体：任务理解、设备硬约束、文献 RAG、工艺规划、双模式试切、知识使用审核、真实 BO、执行轨迹和任务报告共享同一正式入口。
+本项目提供一个可审计、可离线降级的开放式超快激光加工助手。Main LLM 负责理解用户原话、按需澄清、动态选择历史数据/规则/文献检索、工艺规划、参数推荐和结果分析；Tool 负责事实查询、持久化、设备边界校验和高风险操作授权。
 
-边界很明确：不训练大模型，不让 LLM 审批知识或绕过设备/试切/审核门，不自动生成正式工艺规则，也不控制真实机床。
+权责边界：LLM 可以提出判断和候选方案，但不能自行提升数据或知识的权威等级。BO 样本、RAG 知识和正式规则的晋升均保留来源并经过用户/专家审核；系统不控制真实机床。
 
 ## 功能状态矩阵
 
@@ -12,7 +12,7 @@
 |---|---|---:|---|---|
 | 任务、设备与能力提示 Router | implemented | 是 | SQLite 设备 revision | Router 只给非绑定建议 |
 | 文献导入与混合 RAG | implemented | 是 | 本地 8,512 个语料 chunks；Demo 可加 1 个忽略的 fixture | 旧导入命令不自动 OCR；扫描件可显式进入 PaddleOCR Job |
-| 真实 BO | implemented | 是 | 旧 BO 数据与受治理训练样本 | 数据未达到验证门槛时不输出数值候选；文献参数必须过 Gate |
+| 真实 BO | implemented | 是 | 旧 BO 数据与人工批准的训练样本 | BO 数据不足时不伪造 BO 候选；已审核文献参数只能形成待试切候选 |
 | Skill Registry 与 Domain Pack | implemented | 是 | 6 个提示与流程指导描述符 | Skill 不授予权限、不隐藏 Tool、不写入任务事实 |
 | 简化/完整/跳过试切 | implemented | 是 | 版本化 SQLite 表 | 不控制真实设备 |
 | KnowledgeUseGate 与单次聚合审核 | implemented | 是 | append-only 审计 | 单用户显式审核，不是多用户 RBAC |
@@ -31,10 +31,9 @@ ultrafast api
 ultrafast doctor
 ultrafast --demo
 ultrafast demo tgv --approve-review
-ultrafast legacy-bo -- --help
 ```
 
-无子命令或使用旧 TUI 参数时继续委托原 PowerShell 启动器；根目录 `python main.py ...` 的旧 BO 命令保持兼容。
+无子命令或使用旧 TUI 参数时继续委托原 PowerShell 启动器；根目录 `python main.py ...` 的旧 BO 命令保持兼容，但不是 `ultrafast` 的正式子命令。
 
 ## 安装
 
@@ -78,10 +77,28 @@ python -m ultrafast_memory.app.cli export-bo
 
 输出文件：`data/exports/bo_training_samples.csv`。字段缺失时保持为空，不编造数据。异常中断、报警、关键参数缺失或无有效检测结果的 run 不会被标记为可训练样本。
 
+## 开放式 Agent 与人工治理记忆
+
+Agent 不执行固定的“任务门禁 → RAG → BO”流水线。Main LLM 根据当前问题决定直接回答、追问、检索、规划、推荐、记录或迭代；只有具体 Tool 的客观输入约束、安全边界和写入权限会被确定性校验。
+
+- `retrieve_process_memory` 可按需联合查询实验记录、已批准 BO 样本、正式规则和已审核经验；文献 RAG 是独立可选来源。
+- `recommend_process_parameters` 仅在证据支持时给出数值；Main LLM 可按任务选择 `auto`、`bo_only`、`rag_only`、`bo_first` 或 `rag_first`，结果保存为可追溯的版本化试切推荐，不自动变成正式工艺。
+- `record_process_result` 将实际参数、测量、缺陷和人员备注保存为可追溯的规范记录；合格数据进入 `bo_training_sample_candidate`，经验陈述进入 `knowledge_candidate` 与审核队列。
+- 候选不会自动写入 BO 数据集、RAG 或正式规则。人工批准 BO 候选后才物化为 `bo_training_sample`；知识使用等级由知识审核动作决定。
+
+BO 候选审核接口：
+
+```http
+GET  /api/v1/process-recommendations/bo-candidates/review-queue
+POST /api/v1/process-recommendations/bo-candidates/{candidate_id}/approve
+```
+
+批准请求必须提供 `approved_by`。完整权责、状态和已知边界见 `../docs/architecture/open_agent_human_governed_memory.md`。
+
 ## FastAPI
 
 ```powershell
-python -m uvicorn ultrafast_memory.app.api:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn ultrafast_memory.apps.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ### Governed runtime and CAM APIs
@@ -101,12 +118,12 @@ See `../docs/governed_runtime_bo_cam_migration.md` for migration, rollback, cont
 
 ## 聊天功能
 
-`/chat` 是超快激光智能体的 Agent Orchestrator 入口，不是普通 LLM proxy。执行链为：PowerShell TUI -> `/chat` -> 非绑定能力提示 -> Main Agent -> Tool 调用循环 -> session persistence -> audit trace。Skill 只作为 Main LLM 的提示与流程指导。
+`/chat` 是超快激光智能体的 Agent Orchestrator 入口，不是普通 LLM proxy。执行链为：PowerShell TUI -> `/chat` -> 非绑定能力提示 -> Main Agent 动态决策与 Tool 调用 -> session persistence -> audit trace。Skill 只作为 Main LLM 的可选提示，不规定固定工具顺序。
 
 启动后端：
 
 ```powershell
-python -m uvicorn ultrafast_memory.app.api:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn ultrafast_memory.apps.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 进入 PowerShell 聊天：
@@ -316,9 +333,9 @@ TUI 支持三种显示模式：
 
 ## 数据库表
 
-核心表包括：`raw_artifact`、`process_task`、`process_recipe`、`process_run`、`measurement_record`、`experience_candidate`、`validated_rule`、`bo_training_sample`、`external_source_artifact`、`knowledge_candidate`、`knowledge_review_task`、`knowledge_review_action`、`rag_document`、`rag_index_job`、`workflow_progress`、`reasoning_status_trace`、`agent_trace_event`、`equipment_profile`、`laser_source_config`、`optical_setup_config`、`motion_system_config`、`process_capability_config`、`equipment_config_revision`。
+核心表包括：`raw_artifact`、`process_task`、`process_recipe`、`process_run`、`measurement_record`、`experiment_record`、`experience_candidate`、`validated_rule`、`bo_training_sample_candidate`、`approved_bo_training_sample`、`bo_training_sample`、`external_source_artifact`、`knowledge_candidate`、`knowledge_review_task`、`knowledge_review_action`、`rag_document`、`rag_index_job`、`workflow_progress`、`reasoning_status_trace`、`agent_trace_event`、`equipment_profile`、`laser_source_config`、`optical_setup_config`、`motion_system_config`、`process_capability_config`、`equipment_config_revision`。
 
-每条结构化记录保留 `artifact_id`，可追溯到归档原始文件和 SHA256。
+原始导入资产通过 `artifact_id` 和 SHA256 追溯；加工结果、推荐、运行、候选与审核动作分别通过其稳定 ID 和交叉引用追溯。
 
 ## 设备参数配置与设备记忆
 
@@ -361,7 +378,7 @@ BO 默认要求 active equipment profile。没有 active profile 时，系统阻
 
 ## 自学习机制边界
 
-操作员备注只生成 `experience_candidate`。候选经验是待审核陈述，不是物理事实，也不是正式工艺规则。未经质量校验的数据不会进入 BO 训练样本。
+实际参数与测量先进入可追溯的 `experiment_record`；满足完整性、质量、验证、设备边界和任务链路要求的数据只生成 `bo_training_sample_candidate`，经具名人工批准后才进入 BO 数据集。操作员备注和缺陷生成 `knowledge_candidate` 与审核任务；审核可将其接收入 RAG 背景，但不会自动获得参数推荐、BO 或正式规则权限。
 
 ## 当前系统不做什么
 

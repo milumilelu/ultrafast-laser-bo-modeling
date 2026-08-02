@@ -4,8 +4,11 @@ from pathlib import Path
 from typing import Any
 
 from ultrafast_agent.runtime import ToolContract, ToolRegistry
-from ultrafast_bo.application.compatibility import LegacyBOCompatibilityAdapter
 from ultrafast_domain.process import ParameterValue
+from ultrafast_domain.process.recommendation import ProcessRecommendation
+from ultrafast_integrations.storage.process_recommendation_repository import (
+    ProcessRecommendationRepository,
+)
 from ultrafast_integrations.storage.read_models import list_bo_training_samples
 from ultrafast_memory.chat.session_state import get_session_state, update_session_state
 from ultrafast_memory.core.ids import stable_id
@@ -17,7 +20,9 @@ from ultrafast_memory.equipment.bounds import (
 )
 from ultrafast_memory.ingestion.pipeline import ingest_file
 from ultrafast_memory.knowledge_bootstrap.service import bootstrap_external_knowledge as bootstrap_service
-from ultrafast_memory.process_workflow.closure import bo_sample_eligibility, quality_decision
+from ultrafast_memory.process_learning import ProcessLearningService
+from ultrafast_memory.process_memory import ProcessMemorySearchService
+from ultrafast_memory.process_workflow.closure import quality_decision
 from ultrafast_memory.process_workflow.repository import ProcessWorkflowRepository
 from ultrafast_memory.rag.parameter_recommendation import recommend_from_evidence
 from ultrafast_memory.rag.query_service import query_rag
@@ -25,11 +30,12 @@ from ultrafast_memory.reports.task_report_service import TaskReportService
 from ultrafast_memory.trial.service import TrialApplicationService
 
 
-TOOL_REGISTRY_VERSION = "v32-llm-first-provenance-boundaries-1"
+TOOL_REGISTRY_VERSION = "v33-open-agent-human-governed-memory-1"
 
 
 FOREGROUND_SAFE_TOOL_NAMES = {
     "get_equipment_context",
+    "retrieve_process_memory",
     "search_knowledge",
     "recommend_process_parameters",
     "manage_trial",
@@ -46,6 +52,34 @@ def build_main_agent_tool_registry() -> ToolRegistry:
     contracts = (
         _contract("get_equipment_context", "Read authoritative fixed equipment conditions and tunable capabilities.", _equipment, default=True, cache="equipment_revision"),
         _contract(
+            "retrieve_process_memory",
+            "Retrieve structured experiments, approved BO samples, validated rules, reviewed "
+            "experience, and optional literature without forcing a fixed workflow.",
+            _retrieve_process_memory,
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "task_context": {"type": "object"},
+                    "sources": {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "experiments",
+                                "bo_samples",
+                                "validated_rules",
+                                "reviewed_experience",
+                                "literature",
+                            ]
+                        },
+                    },
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "purpose": {"type": "string"},
+                    "filters": {"type": "object"},
+                },
+            },
+        ),
+        _contract(
             "search_knowledge",
             "Search purpose-governed internal evidence with review authority and citations.",
             _search,
@@ -53,12 +87,29 @@ def build_main_agent_tool_registry() -> ToolRegistry:
         ),
         _contract(
             "recommend_process_parameters",
-            "Apply the governed BO then reviewed-RAG policy without LLM-generated values.",
+            "Select governed BO and/or reviewed RAG in the requested evidence order; never invent values.",
             _recommend_process_parameters,
             timeout=90_000,
-            input_schema={"type": "object", "required": [
-                "task_context", "process_plan", "variables", "equipment_context",
-            ]},
+            input_schema={
+                "type": "object",
+                "required": [
+                    "task_context",
+                    "process_plan",
+                    "variables",
+                    "equipment_context",
+                ],
+                "properties": {
+                    "source_strategy": {
+                        "enum": [
+                            "auto",
+                            "bo_only",
+                            "rag_only",
+                            "bo_first",
+                            "rag_first",
+                        ]
+                    }
+                },
+            },
         ),
         _contract("recommend_parameters_bo", "Compute provenance-bearing process setpoints from validated matching BO samples.", _recommend_bo, timeout=60_000, required=("equipment_snapshot.tunable_capabilities",)),
         _contract(
@@ -86,7 +137,33 @@ def build_main_agent_tool_registry() -> ToolRegistry:
             side="domain_write",
             input_schema={"type": "object", "required": ["operation"]},
         ),
-        _contract("record_process_result", "Record supplied observations without inventing missing measurements.", _record_result, side="session_state_write"),
+        _contract(
+            "record_process_result",
+            "Record supplied process facts and create human-review candidates without automatic promotion.",
+            _record_result,
+            side="domain_write",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "result_id": {"type": "string"},
+                    "task_id": {"type": "string"},
+                    "recommendation_id": {"type": "string"},
+                    "run_id": {"type": "string"},
+                    "execution_id": {"type": "string"},
+                    "machine_actual_parameters": {"type": "object"},
+                    "measurements": {"type": "object"},
+                    "measurement_method": {"type": "string"},
+                    "quality_decision": {
+                        "enum": ["PASS", "FAIL", "NEEDS_REVIEW"]
+                    },
+                    "validation_status": {"type": "string"},
+                    "validated_by": {"type": "string"},
+                    "defects": {"type": "array"},
+                    "operator_note": {"type": "string"},
+                    "attachments": {"type": "array"},
+                },
+            },
+        ),
         _contract("bootstrap_external_knowledge", "Create review candidates from explicit external evidence.", _bootstrap, approval=True),
         _contract("ingest_files", "Ingest explicitly supplied supported files.", _ingest_files, side="artifact_write"),
         _contract("generate_report", "Generate a traceable task report as optional post-processing.", _generate_report, side="report_write"),
@@ -148,10 +225,67 @@ def _equipment(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, An
     }
 
 
+def _retrieve_process_memory(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    """Search heterogeneous memory while keeping authority levels separate."""
+    source_selection = payload.get("sources")
+    requested_sources = list(
+        [
+            "experiments",
+            "bo_samples",
+            "validated_rules",
+            "reviewed_experience",
+            "literature",
+        ]
+        if source_selection is None
+        else source_selection
+    )
+    structured_sources = [name for name in requested_sources if name != "literature"]
+    task = dict(payload.get("task_context") or _task(context))
+    structured = ProcessMemorySearchService().search(
+        task,
+        sources=structured_sources,
+        query=payload.get("query"),
+        limit=int(payload.get("limit") or 5),
+    )
+    if structured.get("status") == "validation_error":
+        return structured
+    literature = None
+    if "literature" in requested_sources:
+        literature = _search(
+            {
+                "query": payload.get("query"),
+                "task_context": task,
+                "filters": payload.get("filters") or {},
+                "purpose": payload.get("purpose") or "literature_background",
+                "top_k": payload.get("top_k") or 8,
+                "index_name": payload.get("index_name") or "literature_default",
+            },
+            context,
+        )
+    structured_total = sum((structured.get("source_counts") or {}).values())
+    literature_total = int((literature or {}).get("hit_count") or 0)
+    total = structured_total + literature_total
+    return {
+        "status": "success" if total else "insufficient_data",
+        "summary": (
+            f"共检索到 {total} 条历史数据、审核知识或文献证据。"
+            if total
+            else "未找到匹配记忆；Agent仍可形成明确标注假设的非数值方案。"
+        ),
+        "requested_sources": requested_sources,
+        "structured_memory": structured,
+        "literature_memory": literature,
+        "authority_note": (
+            "实验事实、BO样本、结构化规则和文献证据保持独立来源；"
+            "检索命中不自动获得参数或正式加工权限。"
+        ),
+    }
+
+
 def _search(
     payload: dict[str, Any], context: dict[str, Any], *, _include_full_hits: bool = False,
 ) -> dict[str, Any]:
-    task = _legacy_task(context)
+    task = _legacy_task(context, payload.get("task_context"))
     query = str(payload.get("query") or " ".join(
         str(task.get(key) or "") for key in ("material", "process_type", "objective")
     )).strip()
@@ -322,6 +456,8 @@ class RecommendationAuthorityPolicy:
 
 
 def _recommend_bo(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    from ultrafast_bo.application.compatibility import LegacyBOCompatibilityAdapter
+
     equipment = _normalize_equipment(
         payload.get("equipment_context") or _equipment_snapshot(context)
     )
@@ -356,40 +492,201 @@ def _recommend_bo(payload: dict[str, Any], context: dict[str, Any]) -> dict[str,
 def _recommend_process_parameters(
     payload: dict[str, Any], context: dict[str, Any],
 ) -> dict[str, Any]:
-    """The sole foreground parameter entrypoint; ordering is not model-selectable."""
+    """The sole foreground entrypoint; the model may choose an evidence strategy."""
     payload, normalization = _normalize_parameter_request(payload, context)
     trace: list[dict[str, Any]] = []
     if normalization:
         trace.append({"step": "request_normalization", **normalization})
-    bo = _recommend_bo(payload, context)
-    bo_support = str((bo.get("data_support") or {}).get("support_status") or "insufficient")
-    bo_mode = str((bo.get("data_support") or {}).get("model_mode") or "blocked")
-    trace.append({
-        "step": "bo_parameter_recommendation",
-        "status": bo_support,
-        "model_mode": bo_mode,
-    })
-    if bo_support == "supported":
-        return _with_policy_trace(bo, trace, "bo")
+    strategy = str(payload.get("source_strategy") or "auto")
+    orders = {
+        "auto": ("bo", "reviewed_rag"),
+        "bo_only": ("bo",),
+        "rag_only": ("reviewed_rag",),
+        "bo_first": ("bo", "reviewed_rag"),
+        "rag_first": ("reviewed_rag", "bo"),
+    }
+    if strategy not in orders:
+        return {
+            "status": "validation_error",
+            "summary": f"不支持的参数证据策略：{strategy}",
+            "supported_source_strategies": sorted(orders),
+        }
 
-    rag = _recommend_rag(payload, context)
-    rag_usable = rag.get("status") == "success" and bool(rag.get("process_parameters"))
-    trace.append({
-        "step": "rag_parameter_recommendation",
-        "status": "supported" if rag_usable else str(rag.get("status") or "insufficient_data"),
-    })
-    if rag_usable:
-        return _with_policy_trace(rag, trace, "reviewed_rag")
+    for source in orders[strategy]:
+        try:
+            candidate = (
+                _recommend_bo(payload, context)
+                if source == "bo"
+                else _recommend_rag(payload, context)
+            )
+        except Exception as exc:  # noqa: BLE001 - another evidence source may remain usable
+            trace.append(
+                {
+                    "step": f"{source}_parameter_recommendation",
+                    "status": "failed",
+                    "error_type": type(exc).__name__,
+                }
+            )
+            continue
+        if source == "bo":
+            support = str(
+                (candidate.get("data_support") or {}).get("support_status")
+                or "insufficient"
+            )
+            trace.append(
+                {
+                    "step": "bo_parameter_recommendation",
+                    "status": support,
+                    "model_mode": str(
+                        (candidate.get("data_support") or {}).get("model_mode")
+                        or "blocked"
+                    ),
+                }
+            )
+            usable = support == "supported"
+        else:
+            usable = candidate.get("status") == "success" and bool(
+                candidate.get("process_parameters")
+            )
+            trace.append(
+                {
+                    "step": "reviewed_rag_parameter_recommendation",
+                    "status": (
+                        "supported"
+                        if usable
+                        else str(candidate.get("status") or "insufficient_data")
+                    ),
+                }
+            )
+        if usable:
+            result = _with_policy_trace(candidate, trace, source)
+            result["source_strategy"] = strategy
+            return _persist_parameter_recommendation(result, payload, context)
 
     return {
         "status": "insufficient_data",
-        "summary": "BO 与审核 RAG 均未提供有来源的可用候选；未生成任何 LLM 数值。",
+        "summary": "所选 BO/RAG 证据策略未提供有来源的可用候选；未生成任何 LLM 数值。",
         "process_parameters": {},
         "strategy_parameters": {},
         "allowed_for_trial": False,
         "allowed_for_formal_process": False,
         "internal_trace": trace,
+        "source_strategy": strategy,
         "policy_version": "bo-rag-no-invented-values-v1",
+    }
+
+
+def _persist_parameter_recommendation(
+    result: dict[str, Any], payload: dict[str, Any], context: dict[str, Any],
+) -> dict[str, Any]:
+    """Version an executable candidate; persistence failure never invents authority."""
+    task = dict(payload.get("task_context") or _task(context))
+    material = task.get("material")
+    if isinstance(material, dict):
+        material = material.get("name")
+    geometry = task.get("geometry") if isinstance(task.get("geometry"), dict) else {}
+    process_type = (
+        task.get("process_type")
+        or task.get("process_intent")
+        or task.get("task_type")
+        or geometry.get("feature_type")
+    )
+    if not material or not process_type:
+        return {
+            **result,
+            "persistence_status": "not_persisted",
+            "persistence_warnings": [
+                "缺少 material 或 process_type；参数仍保留Tool来源，但未创建正式推荐版本。"
+            ],
+        }
+    process_parameters = result.get("process_parameters") or {}
+    strategy_parameters = result.get("strategy_parameters") or {}
+    values: dict[str, Any] = {}
+    metadata: dict[str, dict[str, Any]] = {}
+    for group_name, group in (
+        ("process_parameter", process_parameters),
+        ("strategy_parameter", strategy_parameters),
+    ):
+        for name, parameter in group.items():
+            details = parameter if isinstance(parameter, dict) else {"value": parameter}
+            if details.get("value") is None:
+                continue
+            values[str(name)] = details["value"]
+            metadata[str(name)] = {**details, "parameter_group": group_name}
+    if not values:
+        return result
+    equipment = _normalize_equipment(payload.get("equipment_context") or _equipment_snapshot(context))
+    fixed = dict(equipment.get("fixed_conditions") or {})
+    selected_source = str(result.get("selected_source") or result.get("source_type") or "unknown")
+    optimized = dict(values) if selected_source == "bo" else {}
+    fixed_recipe = dict(fixed)
+    complete_recipe = {**fixed_recipe, **values}
+    try:
+        repository = ProcessRecommendationRepository()
+        task_id = str(task.get("task_id") or context.get("session_id") or "task")
+        now = utc_now_iso()
+        iteration = repository.next_iteration(task_id)
+        source_refs = tuple(dict.fromkeys(
+            str(ref)
+            for provenance in result.get("provenance") or []
+            for ref in provenance.get("source_refs") or []
+        ))
+        recommendation = ProcessRecommendation(
+            recommendation_id=stable_id("recommendation", task_id, iteration, values, now),
+            task_id=task_id,
+            workflow_id=str(context.get("workflow_id") or context.get("session_id") or task_id),
+            iteration_number=iteration,
+            parent_recommendation_id=payload.get("parent_recommendation_id"),
+            process_type=str(process_type),
+            material=str(material),
+            component_type=task.get("component_type"),
+            stage="trial_cut",
+            complete_recipe=complete_recipe,
+            parameter_metadata=metadata,
+            optimized_parameters=optimized,
+            fixed_parameters=fixed_recipe,
+            forbidden_parameters={},
+            predictions=dict(result.get("predictions") or {}),
+            constraints={
+                "machine_bounds": safety_bounds_from_equipment(equipment),
+                "process_plan": payload.get("process_plan") or {},
+            },
+            recommendation_source=(
+                "bo_parameter_recommendation"
+                if selected_source == "bo"
+                else "reviewed_rag_prior"
+            ),
+            source_run_id=None,
+            confidence={
+                "data_support": result.get("data_support") or {},
+                "uncertainty": result.get("uncertainty") or {},
+            },
+            model_version=(result.get("data_support") or {}).get("model_version"),
+            dataset_version=(result.get("data_support") or {}).get("dataset_version"),
+            search_space_version=f"equipment-revision:{equipment.get('revision_id') or 'unknown'}",
+            objective_version=str(task.get("objective_version") or "1.0"),
+            constraint_version=str(task.get("constraint_version") or "1.0"),
+            evidence_ids=source_refs if selected_source == "reviewed_rag" else (),
+            prior_ids=(),
+            status="ready_for_trial",
+            created_at=now,
+            expires_at=payload.get("expires_at"),
+        )
+        repository.save(recommendation)
+    except Exception as exc:  # noqa: BLE001 - recommendation remains a valid Tool observation
+        return {
+            **result,
+            "persistence_status": "not_persisted",
+            "persistence_warnings": [
+                f"推荐版本持久化失败：{type(exc).__name__}；参数权限未提升。"
+            ],
+        }
+    return {
+        **result,
+        "recommendation_id": recommendation.recommendation_id,
+        "recommendation_iteration": recommendation.iteration_number,
+        "recommendation_status": recommendation.status,
+        "persistence_status": "persisted",
     }
 
 
@@ -913,14 +1210,20 @@ def _manage_process(payload: dict[str, Any], context: dict[str, Any]) -> dict[st
 
 def _record_result(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     measurements = payload.get("measurements")
-    if not isinstance(measurements, dict) or not measurements:
-        return {"status": "insufficient_data", "summary": "缺少实测结果，未判定加工失败。", "missing": ["measurements"]}
+    defects = payload.get("defects") or []
+    note = payload.get("operator_note") or payload.get("note")
+    attachments = payload.get("attachments") or []
+    if not (isinstance(measurements, dict) and measurements) and not defects and not note and not attachments:
+        return {
+            "status": "insufficient_data",
+            "summary": "没有可记录的测量、缺陷、备注或附件；未创建空结果。",
+            "missing": ["measurements_or_observations"],
+        }
     session_id = str(context["session_id"])
-    record = {"task_id": payload.get("task_id") or session_id, "parameters": payload.get("parameters") or {},
-              "measurements": measurements, "defects": payload.get("defects") or [],
-              "attachments": payload.get("attachments") or [], "recorded_at": utc_now_iso()}
     warnings: list[str] = []
     count = 0
+    learning = ProcessLearningService().record(payload, context)
+    record = learning["result_record"]
     try:
         state = get_session_state(session_id)
         observations = list(state.get("agent_observations_json") or [])
@@ -928,11 +1231,21 @@ def _record_result(payload: dict[str, Any], context: dict[str, Any]) -> dict[str
         update_session_state(session_id, {"agent_observations_json": observations[-100:]})
         count = len(observations)
     except Exception as exc:  # noqa: BLE001 - front task outranks archival persistence
-        warnings.append(f"结果持久化失败：{type(exc).__name__}")
-    eligibility = bo_sample_eligibility({**record, "validation_status": payload.get("validation_status")})
-    return {"status": "partial" if warnings else "success", "summary": "加工结果已形成前台 Observation。",
-            "recorded": record, "observation_count": count, "bo_data_eligibility": eligibility,
-            "warnings": warnings}
+        warnings.append(f"会话结果投影更新失败：{type(exc).__name__}")
+    bo_candidate = learning["bo_training_candidate"]
+    return {
+        "status": "partial" if warnings else "success",
+        "summary": (
+            "加工事实已记录；量化数据和经验仅形成待审核候选，未自动晋升。"
+        ),
+        "recorded": record,
+        "observation_count": count,
+        "bo_data_eligibility": bo_candidate["eligibility"],
+        "bo_training_candidate": bo_candidate,
+        "knowledge_candidates": learning["knowledge_candidates"],
+        "automatic_promotions": [],
+        "warnings": warnings,
+    }
 
 
 def _generate_report(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
