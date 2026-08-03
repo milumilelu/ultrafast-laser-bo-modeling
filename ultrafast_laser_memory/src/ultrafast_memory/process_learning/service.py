@@ -9,6 +9,7 @@ from ultrafast_bo.application.governance import BOEligibilityService
 from ultrafast_integrations.storage.process_recommendation_repository import (
     ProcessRecommendationRepository,
 )
+from ultrafast_knowledge.governance_review.review_queue import create_review_task
 from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.db.init_db import init_database
@@ -17,7 +18,6 @@ from ultrafast_memory.equipment.bounds import (
     safety_bounds_from_equipment,
     validate_candidate_within_bounds,
 )
-from ultrafast_memory.knowledge_review.review_queue import create_review_task
 from ultrafast_memory.process_workflow.closure import bo_sample_eligibility
 from ultrafast_memory.process_workflow.repository import ProcessWorkflowRepository
 

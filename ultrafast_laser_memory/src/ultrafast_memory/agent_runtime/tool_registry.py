@@ -10,6 +10,11 @@ from ultrafast_integrations.storage.process_recommendation_repository import (
     ProcessRecommendationRepository,
 )
 from ultrafast_integrations.storage.read_models import list_bo_training_samples
+from ultrafast_knowledge.governance_bootstrap.service import (
+    bootstrap_external_knowledge as bootstrap_service,
+)
+from ultrafast_knowledge.rag.parameter_recommendation import recommend_from_evidence
+from ultrafast_knowledge.rag.query_service import query_rag
 from ultrafast_memory.chat.session_state import get_session_state, update_session_state
 from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.core.time_utils import utc_now_iso
@@ -19,16 +24,12 @@ from ultrafast_memory.equipment.bounds import (
     safety_bounds_from_equipment,
 )
 from ultrafast_memory.ingestion.pipeline import ingest_file
-from ultrafast_memory.knowledge_bootstrap.service import bootstrap_external_knowledge as bootstrap_service
 from ultrafast_memory.process_learning import ProcessLearningService
 from ultrafast_memory.process_memory import ProcessMemorySearchService
 from ultrafast_memory.process_workflow.closure import quality_decision
 from ultrafast_memory.process_workflow.repository import ProcessWorkflowRepository
-from ultrafast_memory.rag.parameter_recommendation import recommend_from_evidence
-from ultrafast_memory.rag.query_service import query_rag
 from ultrafast_memory.reports.task_report_service import TaskReportService
 from ultrafast_memory.trial.service import TrialApplicationService
-
 
 TOOL_REGISTRY_VERSION = "v33-open-agent-human-governed-memory-1"
 

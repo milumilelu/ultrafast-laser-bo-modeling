@@ -9,7 +9,6 @@ from zipfile import BadZipFile, ZipFile
 
 from ultrafast_memory.core.hashing import sha256_file
 
-
 SUPPORTED_DOCUMENT_SUFFIXES = {
     ".txt", ".md", ".markdown", ".json", ".yaml", ".yml", ".csv", ".tsv", ".log",
     ".pdf", ".docx",

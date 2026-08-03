@@ -6,7 +6,6 @@ from ultrafast_integrations.storage.runtime_event_repository import RuntimeEvent
 from ultrafast_memory.agent_runtime.trace_collector import list_agent_trace_events
 from ultrafast_memory.chat.session_state import get_session_state
 
-
 REASONING_EVENT_TYPES = {
     "thinking_summary",
     "decision",

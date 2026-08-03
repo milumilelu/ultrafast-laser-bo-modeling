@@ -6,8 +6,8 @@ RAG metadata 过滤与 Evidence Pack 的 scope 匹配必须与别名无关。
 
 from __future__ import annotations
 
-from ultrafast_memory.rag.evidence_pack import build_evidence_pack
-from ultrafast_memory.rag.metadata_filter import (
+from ultrafast_knowledge.rag.evidence_pack import build_evidence_pack
+from ultrafast_knowledge.rag.metadata_filter import (
     apply_metadata_filters,
     evidence_waterfall,
     matches_filters,

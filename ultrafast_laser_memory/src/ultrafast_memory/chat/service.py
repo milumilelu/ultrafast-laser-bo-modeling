@@ -7,12 +7,15 @@ from time import monotonic
 from typing import Any
 
 from ultrafast_agent.observability import DebugTraceRenderer, TUIRenderer
-from ultrafast_memory.agent_runtime.event_state_projector import EventStateProjector
+from ultrafast_knowledge.governance_bootstrap.service import bootstrap_external_knowledge
+from ultrafast_knowledge.governance_review.review_queue import get_review_task
 from ultrafast_memory.agent_runtime.document_input import (
     DocumentReadError,
     load_document_from_message,
     public_document_metadata,
 )
+from ultrafast_memory.agent_runtime.event_state_projector import EventStateProjector
+from ultrafast_memory.agent_runtime.main_agent_loop import run_main_agent_turn
 from ultrafast_memory.agent_runtime.trace_collector import record_agent_trace_event
 from ultrafast_memory.chat.router.debug_commands import handle_debug_command
 from ultrafast_memory.chat.router.hybrid_router import route_message
@@ -26,13 +29,9 @@ from ultrafast_memory.chat.session_store import (
 )
 from ultrafast_memory.core.config import load_config
 from ultrafast_memory.core.ids import stable_id
-from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.core.llm_config import get_llm_config
-from ultrafast_memory.knowledge_bootstrap.service import bootstrap_external_knowledge
-from ultrafast_memory.knowledge_review.review_queue import get_review_task
+from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.llm.factory import create_llm_client
-from ultrafast_memory.agent_runtime.main_agent_loop import run_main_agent_turn
-
 
 STREAM_HEARTBEAT_SECONDS = 3.0
 
@@ -414,7 +413,7 @@ def _record_route_decision_trace(
     message_id: str | None,
     message: str,
     route_plan,
-    progress: int | float | None = None,
+    progress: float | None = None,
 ) -> dict:
     try:
         return record_agent_trace_event(

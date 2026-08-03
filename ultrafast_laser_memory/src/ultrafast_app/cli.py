@@ -6,30 +6,30 @@ import typer
 
 from ultrafast_app.demo.service import DemoService
 from ultrafast_app.doctor.service import DoctorService
-from ultrafast_memory.bo.dataset_builder import export_bo_dataset
-from ultrafast_memory.db.init_db import init_database
-from ultrafast_memory.db.session import get_connection
-from ultrafast_memory.ingestion.pipeline import scan_directory
-from ultrafast_memory.knowledge.review_queue import (
+from ultrafast_knowledge.governance_knowledge.review_queue import (
     accept_candidate,
     list_candidates,
     mark_needs_more_evidence,
     reject_candidate,
 )
-from ultrafast_memory.literature.service import (
+from ultrafast_knowledge.literature.service import (
     get_paper,
     ingest_literature,
     inventory_literature,
     list_papers,
 )
-from ultrafast_memory.rag.index_service import (
+from ultrafast_knowledge.rag.index_service import (
     create_index,
     ensure_index,
     get_index_by_name,
     get_index_status,
     index_pending_chunks,
 )
-from ultrafast_memory.rag.query_service import query_rag
+from ultrafast_knowledge.rag.query_service import query_rag
+from ultrafast_memory.bo.dataset_builder import export_bo_dataset
+from ultrafast_memory.db.init_db import init_database
+from ultrafast_memory.db.session import get_connection
+from ultrafast_memory.ingestion.pipeline import scan_directory
 
 app = typer.Typer(no_args_is_help=True)
 literature_app = typer.Typer(no_args_is_help=True, help="Inventory and ingest literature assets.")

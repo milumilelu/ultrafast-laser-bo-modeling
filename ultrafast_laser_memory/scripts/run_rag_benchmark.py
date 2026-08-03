@@ -51,7 +51,7 @@ def scope_hit_score(hit: dict[str, Any], expected: dict[str, Any]) -> float:
 
 
 def run_benchmark(top_k: int = 8, index_name: str = "literature_default") -> dict[str, Any]:
-    from ultrafast_memory.rag.query_service import query_rag
+    from ultrafast_knowledge.rag.query_service import query_rag
 
     items = load_benchmark()
     results = []

@@ -8,8 +8,8 @@ from ultrafast_integrations.storage.process_recommendation_repository import (
 )
 from ultrafast_memory.db.init_db import init_database
 from ultrafast_memory.db.session import get_connection
-from ultrafast_memory.knowledge_review.review_actions import apply_review_action
-from ultrafast_memory.knowledge_review.schemas import ReviewActionRequest
+from ultrafast_knowledge.governance_review.review_actions import apply_review_action
+from ultrafast_knowledge.governance_review.schemas import ReviewActionRequest
 from ultrafast_memory.process_learning import ProcessLearningService
 from ultrafast_memory.process_memory import ProcessMemorySearchService
 

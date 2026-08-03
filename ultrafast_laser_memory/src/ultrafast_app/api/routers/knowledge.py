@@ -1,9 +1,9 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ultrafast_memory.knowledge_bootstrap.schemas import BootstrapWebRequest, EvidenceGapRequest
-from ultrafast_memory.knowledge_review.schemas import ReviewActionRequest
-from ultrafast_memory.knowledge_use.schemas import (
+from ultrafast_knowledge.governance_bootstrap.schemas import BootstrapWebRequest, EvidenceGapRequest
+from ultrafast_knowledge.governance_review.schemas import ReviewActionRequest
+from ultrafast_knowledge.governance_use.schemas import (
     KnowledgeApprovalRevokeRequest,
     KnowledgeUseActionRequest,
     KnowledgeUseEvaluateRequest,
@@ -13,7 +13,7 @@ router = APIRouter(tags=["knowledge"])
 
 
 def _usage_service():
-    from ultrafast_memory.knowledge_use.service import KnowledgeUseApplicationService
+    from ultrafast_knowledge.governance_use.service import KnowledgeUseApplicationService
 
     return KnowledgeUseApplicationService()
 
@@ -25,8 +25,8 @@ class ReviewRequest(BaseModel):
 
 @router.get("/experience/candidates")
 def candidates(status: str = "candidate") -> list[dict]:
+    from ultrafast_knowledge.governance_knowledge.review_queue import list_candidates
     from ultrafast_memory.db.init_db import init_database
-    from ultrafast_memory.knowledge.review_queue import list_candidates
 
     init_database()
     return list_candidates(status)
@@ -34,7 +34,7 @@ def candidates(status: str = "candidate") -> list[dict]:
 
 @router.post("/experience/candidates/{candidate_id}/review")
 def review_candidate(candidate_id: str, request: ReviewRequest) -> dict:
-    from ultrafast_memory.knowledge.review_queue import (
+    from ultrafast_knowledge.governance_knowledge.review_queue import (
         accept_candidate,
         mark_needs_more_evidence,
         reject_candidate,
@@ -53,8 +53,8 @@ def review_candidate(candidate_id: str, request: ReviewRequest) -> dict:
 
 @router.post("/knowledge/evidence-gap")
 def knowledge_evidence_gap(request: EvidenceGapRequest) -> dict:
+    from ultrafast_knowledge.governance_bootstrap.service import check_evidence_gap
     from ultrafast_memory.db.init_db import init_database
-    from ultrafast_memory.knowledge_bootstrap.service import check_evidence_gap
 
     init_database()
     return check_evidence_gap(request).model_dump(mode="json")
@@ -62,8 +62,8 @@ def knowledge_evidence_gap(request: EvidenceGapRequest) -> dict:
 
 @router.post("/knowledge/bootstrap-web")
 def knowledge_bootstrap_web(request: BootstrapWebRequest) -> dict:
+    from ultrafast_knowledge.governance_bootstrap.service import bootstrap_from_web
     from ultrafast_memory.db.init_db import init_database
-    from ultrafast_memory.knowledge_bootstrap.service import bootstrap_from_web
 
     init_database()
     return bootstrap_from_web(request).model_dump(mode="json")
@@ -71,8 +71,8 @@ def knowledge_bootstrap_web(request: BootstrapWebRequest) -> dict:
 
 @router.get("/knowledge/candidates")
 def knowledge_candidates(status: str = "pending_review") -> list[dict]:
+    from ultrafast_knowledge.governance_review.service import list_candidates
     from ultrafast_memory.db.init_db import init_database
-    from ultrafast_memory.knowledge_review.service import list_candidates
 
     init_database()
     return list_candidates(status)
@@ -80,8 +80,8 @@ def knowledge_candidates(status: str = "pending_review") -> list[dict]:
 
 @router.get("/knowledge/review/tasks")
 def knowledge_review_tasks(status: str = "pending_review") -> list[dict]:
+    from ultrafast_knowledge.governance_review.service import list_tasks
     from ultrafast_memory.db.init_db import init_database
-    from ultrafast_memory.knowledge_review.service import list_tasks
 
     init_database()
     return list_tasks(status)
@@ -89,8 +89,8 @@ def knowledge_review_tasks(status: str = "pending_review") -> list[dict]:
 
 @router.get("/knowledge/review/tasks/{review_id}")
 def knowledge_review_task(review_id: str) -> dict:
+    from ultrafast_knowledge.governance_review.service import get_task
     from ultrafast_memory.db.init_db import init_database
-    from ultrafast_memory.knowledge_review.service import get_task
 
     init_database()
     try:
@@ -101,8 +101,8 @@ def knowledge_review_task(review_id: str) -> dict:
 
 @router.post("/knowledge/review/tasks/{review_id}/action")
 def knowledge_review_action(review_id: str, request: ReviewActionRequest) -> dict:
+    from ultrafast_knowledge.governance_review.service import apply_action
     from ultrafast_memory.db.init_db import init_database
-    from ultrafast_memory.knowledge_review.service import apply_action
 
     init_database()
     try:

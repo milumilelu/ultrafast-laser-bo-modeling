@@ -138,9 +138,9 @@ def chat_session_knowledge_bootstrap(session_id: str) -> dict:
 def chat_session_knowledge_bootstrap_run(
     session_id: str, request: ChatBootstrapRunRequest
 ) -> dict:
+    from ultrafast_knowledge.governance_bootstrap.service import bootstrap_external_knowledge
     from ultrafast_memory.chat.session_state import get_session_state, update_session_state
     from ultrafast_memory.db.init_db import init_database
-    from ultrafast_memory.knowledge_bootstrap.service import bootstrap_external_knowledge
 
     init_database()
     state = get_session_state(session_id)

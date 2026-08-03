@@ -25,7 +25,6 @@ from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.equipment.bounds import build_machine_bounds
 
-
 MAX_PLANNER_DECISIONS_PER_TURN = 6
 MAX_MODEL_CALLS_PER_TURN = 6
 MAX_PLANNER_OBSERVATION_CHARS = 3600
@@ -948,4 +947,4 @@ def _run_result_postprocess_hooks(
     payload: dict[str, Any], envelope: dict[str, Any], working: WorkingContext,
 ) -> None:
     """Extension point for governance workers; intentionally no foreground mutation."""
-    return None
+    return

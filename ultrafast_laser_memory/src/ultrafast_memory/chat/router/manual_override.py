@@ -3,7 +3,6 @@ from __future__ import annotations
 from ultrafast_agent.skills import get_default_skill_registry
 from ultrafast_memory.chat.router.schemas import RoutePlan
 
-
 AVAILABLE_SKILLS = {
     item.name: item.description for item in get_default_skill_registry().list()
 }

@@ -16,7 +16,7 @@ class LiteratureIngestRequest(BaseModel):
 
 @router.post("/inventory")
 def literature_inventory(request: LiteratureRootRequest) -> dict:
-    from ultrafast_memory.literature.service import inventory_literature
+    from ultrafast_knowledge.literature.service import inventory_literature
 
     try:
         return inventory_literature(request.root)
@@ -26,7 +26,7 @@ def literature_inventory(request: LiteratureRootRequest) -> dict:
 
 @router.post("/ingest")
 def literature_ingest(request: LiteratureIngestRequest) -> dict:
-    from ultrafast_memory.literature.service import ingest_literature
+    from ultrafast_knowledge.literature.service import ingest_literature
 
     try:
         return ingest_literature(request.root, request.mode, request.force)
@@ -36,7 +36,7 @@ def literature_ingest(request: LiteratureIngestRequest) -> dict:
 
 @router.get("/ingestion-jobs/{job_id}")
 def literature_ingestion_job(job_id: str) -> dict:
-    from ultrafast_memory.literature.service import get_ingestion_status
+    from ultrafast_knowledge.literature.service import get_ingestion_status
 
     try:
         return get_ingestion_status(job_id)
@@ -46,14 +46,14 @@ def literature_ingestion_job(job_id: str) -> dict:
 
 @router.get("/papers")
 def literature_papers(limit: int = 100, offset: int = 0) -> list[dict]:
-    from ultrafast_memory.literature.service import list_papers
+    from ultrafast_knowledge.literature.service import list_papers
 
     return list_papers(limit, offset)
 
 
 @router.get("/papers/{paper_id}")
 def literature_paper(paper_id: str) -> dict:
-    from ultrafast_memory.literature.service import get_paper
+    from ultrafast_knowledge.literature.service import get_paper
 
     try:
         return get_paper(paper_id)
@@ -63,6 +63,6 @@ def literature_paper(paper_id: str) -> dict:
 
 @router.get("/papers/{paper_id}/chunks")
 def literature_paper_chunks(paper_id: str) -> list[dict]:
-    from ultrafast_memory.literature.service import get_paper_chunks
+    from ultrafast_knowledge.literature.service import get_paper_chunks
 
     return get_paper_chunks(paper_id)

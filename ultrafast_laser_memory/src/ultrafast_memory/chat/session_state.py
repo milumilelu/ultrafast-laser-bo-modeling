@@ -8,7 +8,6 @@ from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.db.init_db import init_database
 from ultrafast_memory.db.session import get_connection
 
-
 STATE_DEFAULTS = {
     "active_workflow": None,
     "active_skill": None,

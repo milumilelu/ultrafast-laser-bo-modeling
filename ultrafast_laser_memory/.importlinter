@@ -114,14 +114,14 @@ ignore_imports =
 # forbidden_modules =
 #     ultrafast_knowledge
 
-# [importlinter:contract:knowledge-not-on-agent-app]
-# name = Knowledge must not depend on Agent/App (target)
-# type = forbidden
-# source_modules =
-#     ultrafast_knowledge
-# forbidden_modules =
-#     ultrafast_agent
-#     ultrafast_app
+[importlinter:contract:knowledge-not-on-agent-app]
+name = Knowledge must not depend on Agent/App
+type = forbidden
+source_modules =
+    ultrafast_knowledge
+forbidden_modules =
+    ultrafast_agent
+    ultrafast_app
 
 # [importlinter:contract:integrations-not-on-apps]
 # name = Integrations must not depend on Agent/Memory (target)

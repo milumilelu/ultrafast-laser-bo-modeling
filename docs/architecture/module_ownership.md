@@ -16,7 +16,7 @@
 | `ultrafast_memory` | migration_pending | 正在按 Strangler 迁移瘦身；仅 session/working_context/process_experience 留在最终态 |
 | `ultrafast_shared` | canonical | 技术公共设施（config/errors/ontology） |
 | `ultrafast_app` | 待建（PR-02） | Composition Root：API/CLI/bootstrap/demo/doctor |
-| `ultrafast_knowledge` | 待建（PR-04） | literature/RAG/知识治理/EvidencePack |
+| `ultrafast_knowledge` | canonical | literature/RAG/知识治理/EvidencePack（PR-04 已建） |
 
 ## 模块级（`ultrafast_memory` 内部迁移清单）
 
@@ -28,12 +28,12 @@
 | `doctor/` | migration_pending | `ultrafast_app/doctor/` | PR-02 迁 |
 | `agent_runtime/` | migration_pending | `ultrafast_agent/runtime/` | PR-03 迁 |
 | `chat/` | migration_pending | `ultrafast_agent/chat/` | PR-03 迁 |
-| `rag/` | migration_pending | `ultrafast_knowledge/rag/`（retrieval） | PR-04 迁，**不改算法** |
-| `literature/` | migration_pending | `ultrafast_knowledge/literature/` | PR-04 迁 |
-| `knowledge/` | migration_pending | `ultrafast_knowledge/governance/` | PR-04 收敛 |
-| `knowledge_bootstrap/` | migration_pending | `ultrafast_knowledge/governance/bootstrap/` | PR-04 迁 |
-| `knowledge_review/` | migration_pending | `ultrafast_knowledge/governance/review/` | PR-04 迁 |
-| `knowledge_use/` | migration_pending | `ultrafast_knowledge/governance/use_gate/` | PR-04 迁 |
+| `rag/` | canonical（已迁） | `ultrafast_knowledge/rag/` | PR-04 完成 |
+| `literature/` | canonical（已迁） | `ultrafast_knowledge/literature/` | PR-04 完成 |
+| `knowledge/` | canonical（已迁） | `ultrafast_knowledge/governance_knowledge/` | PR-04 完成 |
+| `knowledge_bootstrap/` | canonical（已迁） | `ultrafast_knowledge/governance_bootstrap/` | PR-04 完成 |
+| `knowledge_review/` | canonical（已迁） | `ultrafast_knowledge/governance_review/` | PR-04 完成 |
+| `knowledge_use/` | canonical（已迁） | `ultrafast_knowledge/governance_use/` | PR-04 完成 |
 | `equipment/` | migration_pending | domain 模型 + app/application 服务 | PR-06 迁出 |
 | `trial/` | migration_pending | domain/application | PR-06 迁出 |
 | `process_workflow/` | migration_pending | agent/application | PR-06 迁出 |
@@ -63,3 +63,4 @@
 2. legacy/compatibility 路径只允许 shim 转发，禁止新增逻辑；
 3. 迁移只搬 ownership，不改算法行为（结构重构与算法重构分离）；
 4. 每搬一个模块，同步更新本矩阵与 `.importlinter`（必要时解锁目标契约）。
+

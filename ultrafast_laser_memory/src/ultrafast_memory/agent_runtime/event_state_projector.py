@@ -9,7 +9,6 @@ from ultrafast_memory.agent_runtime.trace_collector import (
 from ultrafast_memory.chat.schemas import ChatResponse
 from ultrafast_memory.chat.session_state import get_session_state
 
-
 PUBLIC_STATUS_EVENT_TYPES = {
     "thinking_summary",
     "decision",

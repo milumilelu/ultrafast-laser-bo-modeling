@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from ultrafast_memory.core.ids import stable_id
 from ultrafast_agent.runtime.event_service import canonical_agent_events
 from ultrafast_agent.runtime.events import redact_public_data
 from ultrafast_integrations.storage.runtime_event_repository import RuntimeEventRepository
-
+from ultrafast_memory.core.ids import stable_id
 
 FORBIDDEN_TRACE_KEYS = {"chain_of_thought", "raw_thoughts", "hidden_reasoning", "model_reasoning_tokens"}
 
@@ -44,7 +43,7 @@ def record_agent_trace_event(
     summary: str,
     message_id: str | None = None,
     stage: str | None = None,
-    progress: int | float | None = None,
+    progress: float | None = None,
     skill: str | None = None,
     tool: str | None = None,
     input_summary: Any = None,

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ultrafast_memory.rag.schemas import RagQueryRequest
+from ultrafast_knowledge.rag.schemas import RagQueryRequest
 
 router = APIRouter(prefix="/rag", tags=["rag"])
 
@@ -31,7 +31,7 @@ def rag_documents() -> list[dict]:
 
 @router.post("/indexes")
 def rag_create_index(request: RagCreateIndexRequest) -> dict:
-    from ultrafast_memory.rag.index_service import create_index
+    from ultrafast_knowledge.rag.index_service import create_index
 
     try:
         return create_index(request.model_dump(mode="json"))
@@ -41,7 +41,7 @@ def rag_create_index(request: RagCreateIndexRequest) -> dict:
 
 @router.post("/indexes/{index_id}/index")
 def rag_run_index(index_id: str, request: RagRunIndexRequest) -> dict:
-    from ultrafast_memory.rag.index_service import index_pending_chunks
+    from ultrafast_knowledge.rag.index_service import index_pending_chunks
 
     try:
         return index_pending_chunks(index_id, request.force)
@@ -51,7 +51,7 @@ def rag_run_index(index_id: str, request: RagRunIndexRequest) -> dict:
 
 @router.get("/indexes/{index_id}")
 def rag_index_status(index_id: str) -> dict:
-    from ultrafast_memory.rag.index_service import get_index_status
+    from ultrafast_knowledge.rag.index_service import get_index_status
 
     try:
         return get_index_status(index_id)
@@ -61,7 +61,7 @@ def rag_index_status(index_id: str) -> dict:
 
 @router.post("/query")
 def rag_query_endpoint(request: RagQueryRequest) -> dict:
-    from ultrafast_memory.rag.query_service import query_rag
+    from ultrafast_knowledge.rag.query_service import query_rag
 
     return query_rag(request)
 
@@ -69,7 +69,7 @@ def rag_query_endpoint(request: RagQueryRequest) -> dict:
 @router.post("/index")
 def rag_index(request: RagIndexRequest) -> dict:
     from ultrafast_integrations.storage.read_models import find_candidate_rag_documents
-    from ultrafast_memory.rag.index_service import index_rag_document
+    from ultrafast_knowledge.rag.index_service import index_rag_document
 
     jobs = []
     for candidate_id in request.candidate_ids:

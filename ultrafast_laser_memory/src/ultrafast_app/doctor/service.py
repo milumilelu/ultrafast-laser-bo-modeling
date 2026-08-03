@@ -11,12 +11,12 @@ from typing import Any
 
 from ultrafast_bo import BOStatusService
 from ultrafast_bo.application.compatibility import LegacyBOCompatibilityAdapter
+from ultrafast_knowledge.rag.index_service import get_index_by_name
 from ultrafast_memory.core.config import get_database_path, load_config
 from ultrafast_memory.core.llm_config import get_llm_config
 from ultrafast_memory.db.init_db import init_database
 from ultrafast_memory.db.session import get_connection
 from ultrafast_memory.equipment.bounds import build_machine_bounds
-from ultrafast_memory.rag.index_service import get_index_by_name
 from ultrafast_shared.db.migrations import BASELINE_MIGRATIONS, list_applied_migrations
 
 
