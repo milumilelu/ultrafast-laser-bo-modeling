@@ -58,7 +58,7 @@ export const topic2Api = {
     return request(
       config.topic2ApiUrl,
       'GET',
-      buildUrl(config.topic2ApiUrl, '/experiments', filters),
+      buildUrl('/experiments', filters),
     )
   },
 
@@ -115,7 +115,7 @@ export const topic2Api = {
     return request(
       config.topic2ApiUrl,
       'GET',
-      buildUrl(config.topic2ApiUrl, '/runs', { run_type: runType ?? undefined }),
+      buildUrl('/runs', { run_type: runType ?? undefined }),
     )
   },
 

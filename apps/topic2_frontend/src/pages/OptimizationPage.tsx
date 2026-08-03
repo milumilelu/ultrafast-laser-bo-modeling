@@ -43,55 +43,69 @@ export function OptimizationPage() {
     setOptimization,
   } = useScienceStore()
   const [bounds, setBounds] = useState<Record<CoreParameter, ParameterBounds> | null>(null)
-  const [boundsSource, setBoundsSource] = useState<'equipment' | 'data' | null>(null)
+  const [boundsSource, setBoundsSource] = useState<'equipment' | 'data' | 'mixed' | null>(null)
   const [machineBoundsError, setMachineBoundsError] = useState<string | null>(null)
 
-  /** 设备机器边界优先（真实设备参数），无设备档案时退回数据范围 */
+  /** 边界初始化：设备机器边界优先；设备只覆盖部分参数（如缺 hatch/passes）时，
+   *  用数据范围补齐其余参数（混合来源），保证五个核心参数始终完整可用。 */
   useEffect(() => {
+    if (bounds) return
     let cancelled = false
+    const rows = experiments.map((row) => row as unknown as Record<string, unknown>)
     agentApi
       .machineBounds()
       .then((result) => {
         if (cancelled) return
-        if (!result.active || Object.keys(result.machine_bounds).length === 0) {
-          setBoundsSource(null)
-          return
+        const next: Partial<Record<CoreParameter, ParameterBounds>> = {}
+        const active = result.active && Object.keys(result.machine_bounds).length > 0
+        if (active) {
+          const pulse = result.machine_bounds['pulse_width_fs']
+          const freq = result.machine_bounds['frequency_kHz']
+          const speed = result.machine_bounds['scan_speed_mm_s']
+          if (pulse && toNumber(pulse[0]) !== null && toNumber(pulse[1]) !== null) {
+            const min = toNumber(pulse[0]) as number
+            const max = toNumber(pulse[1]) as number
+            if (min < max) next.pulse_width_ps = { lower: min / 1000, upper: max / 1000 }
+          }
+          if (freq && toNumber(freq[0]) !== null && toNumber(freq[1]) !== null) {
+            const min = toNumber(freq[0]) as number
+            const max = toNumber(freq[1]) as number
+            if (min < max) next.frequency_kHz = { lower: min, upper: max }
+          }
+          if (speed && toNumber(speed[0]) !== null && toNumber(speed[1]) !== null) {
+            const min = toNumber(speed[0]) as number
+            const max = toNumber(speed[1]) as number
+            if (min < max) next.scan_speed_mm_s = { lower: min, upper: max }
+          }
         }
-        const next = {} as Record<CoreParameter, ParameterBounds>
-        const pulse = result.machine_bounds['pulse_width_fs']
-        const freq = result.machine_bounds['frequency_kHz']
-        const speed = result.machine_bounds['scan_speed_mm_s']
-        if (pulse && toNumber(pulse[0]) !== null && toNumber(pulse[1]) !== null) {
-          const min = toNumber(pulse[0]) as number
-          const max = toNumber(pulse[1]) as number
-          next.pulse_width_ps = { lower: min / 1000, upper: max / 1000 }
+        const missing = CORE_ORDER.filter((name) => next[name] === undefined)
+        if (missing.length > 0 && rows.length > 0) {
+          const dataBounds = defaultBoundsFromRows(rows)
+          for (const name of missing) next[name] = dataBounds[name]
         }
-        if (freq && toNumber(freq[0]) !== null && toNumber(freq[1]) !== null) {
-          next.frequency_kHz = { lower: toNumber(freq[0]) as number, upper: toNumber(freq[1]) as number }
-        }
-        if (speed && toNumber(speed[0]) !== null && toNumber(speed[1]) !== null) {
-          next.scan_speed_mm_s = { lower: toNumber(speed[0]) as number, upper: toNumber(speed[1]) as number }
-        }
-        const hasCore = ['pulse_width_ps', 'frequency_kHz', 'scan_speed_mm_s'].every((key) => next[key as CoreParameter])
-        if (hasCore && next.pulse_width_ps.lower < next.pulse_width_ps.upper) {
-          setBounds(next)
-          setBoundsSource('equipment')
+        const complete = CORE_ORDER.every((name) => next[name] !== undefined)
+        if (!complete) return
+        const full = next as Record<CoreParameter, ParameterBounds>
+        const valid = CORE_ORDER.every((name) => full[name].lower < full[name].upper)
+        if (!valid) return
+        setBounds(full)
+        setBoundsSource(missing.length === 0 ? 'equipment' : active ? 'mixed' : 'data')
+      })
+      .catch((error) => {
+        if (cancelled) return
+        setMachineBoundsError(
+          error instanceof Error ? `设备机器边界读取失败：${error.message}` : '设备机器边界读取失败',
+        )
+        if (rows.length > 0) {
+          const dataBounds = defaultBoundsFromRows(rows)
+          setBounds(dataBounds)
+          setBoundsSource('data')
         }
       })
-      .catch(() => setBoundsSource(null))
     return () => {
       cancelled = true
     }
-  }, [setBounds, setBoundsSource, setMachineBoundsError])
-
-  useEffect(() => {
-    if (!bounds && boundsSource !== 'equipment' && experiments.length > 0) {
-      setBounds(
-        defaultBoundsFromRows(experiments.map((row) => row as unknown as Record<string, unknown>)),
-      )
-      setBoundsSource('data')
-    }
-  }, [experiments, bounds, boundsSource])
+  }, [bounds, experiments])
 
   const boundsInitialized = useMemo(
     () => bounds !== null && CORE_ORDER.every((name) => bounds[name] !== undefined),
@@ -177,7 +191,9 @@ export function OptimizationPage() {
               参数允许范围来源：
               {boundsSource === 'equipment'
                 ? '当前激活设备机器边界（Agent 设备档案，脉宽 fs→ps 换算）'
-                : '当前任务实际数据范围'}
+                : boundsSource === 'mixed'
+                  ? '设备机器边界 + 数据范围补齐（设备未覆盖 hatch/passes 等参数）'
+                  : '当前任务实际数据范围'}
               （均可编辑）
             </div>
             <table className="table">

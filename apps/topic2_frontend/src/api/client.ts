@@ -1,4 +1,9 @@
-/** Minimal JSON fetch wrapper shared by all API adapters. */
+/** Minimal JSON fetch wrapper shared by all API adapters.
+ *
+ * 职责划分：`request()` 只接受相对路径（以 `/` 开头），并解析到 baseUrl；
+ * `buildUrl()` 只负责拼接相对路径与查询参数。绝对 URL 不允许传入
+ * `request()` —— 防止重复拼接前缀（如 /api/v1/api/v1/...）。
+ */
 
 export class ApiError extends Error {
   readonly status: number
@@ -18,6 +23,14 @@ export interface RequestOptions {
 
 const DEFAULT_TIMEOUT_MS = 60_000
 
+export function resolveUrl(baseUrl: string, path: string): string {
+  const base = baseUrl.replace(/\/+$/, '')
+  if (/^https?:\/\//.test(path)) {
+    throw new ApiError(0, `request() 不接受绝对 URL：${path}（请传相对路径）`)
+  }
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`
+}
+
 export async function request<T>(
   baseUrl: string,
   method: string,
@@ -31,7 +44,7 @@ export async function request<T>(
     options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   )
   try {
-    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}${path}`, {
+    const response = await fetch(resolveUrl(baseUrl, path), {
       method,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -56,10 +69,11 @@ export async function request<T>(
   }
 }
 
-export function buildUrl(baseUrl: string, path: string, params: Record<string, string | number | null | undefined>): string {
+/** 只拼接相对路径与查询参数；返回值同样是相对路径（以 / 开头）。 */
+export function buildUrl(path: string, params: Record<string, string | number | null | undefined>): string {
   const query = Object.entries(params)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
     .join('&')
-  return query ? `${baseUrl.replace(/\/+$/, '')}${path}?${query}` : `${baseUrl.replace(/\/+$/, '')}${path}`
+  return query ? `${path}?${query}` : path
 }
