@@ -145,7 +145,7 @@ rag:
     dimension: 384
     device: null
     batch_size: 8
-    local_files_only: false
+    local_files_only: true
     allow_mock_in_production: false
   vector_store:
     provider: "sqlite"

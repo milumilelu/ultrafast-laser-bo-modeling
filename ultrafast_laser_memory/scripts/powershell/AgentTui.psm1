@@ -1,5 +1,11 @@
 ﻿$script:RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 
+function Get-AgentPython {
+    $venvPython = Join-Path $script:RepoRoot ".venv\Scripts\python.exe"
+    if (Test-Path $venvPython) { return $venvPython }
+    return "python"
+}
+
 $script:Providers = @{
     "1" = @{ Id = "openai"; Name = "OpenAI"; Env = "OPENAI_API_KEY"; Base = "https://api.openai.com/v1"; Models = @("gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano") }
     "2" = @{ Id = "deepseek"; Name = "DeepSeek"; Env = "DEEPSEEK_API_KEY"; Base = "https://api.deepseek.com"; Models = @("deepseek-v4-pro", "deepseek-v4-flash") }
@@ -286,14 +292,14 @@ function Clear-AgentLlmConfig {
 }
 
 function Test-AgentPythonEnvironment {
-    $python = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $python) {
+    $python = Get-AgentPython
+    if (-not (Get-Command $python -ErrorAction SilentlyContinue) -and -not (Test-Path $python)) {
         Write-Host "未找到 Python。请先安装 Python >= 3.10。"
         return $false
     }
     Push-Location $script:RepoRoot
     try {
-        python -c "import ultrafast_memory, fastapi, typer, sqlalchemy" 2>$null
+        & $python -c "import ultrafast_memory, fastapi, typer, sqlalchemy" 2>$null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "依赖未安装。请执行：pip install -e ."
             return $false
@@ -307,19 +313,19 @@ function Test-AgentPythonEnvironment {
 function Initialize-AgentDatabase {
     if (-not (Test-AgentPythonEnvironment)) { return }
     Push-Location $script:RepoRoot
-    try { python -m ultrafast_memory.app.cli init-db } finally { Pop-Location }
+    try { & (Get-AgentPython) -m ultrafast_memory.app.cli init-db } finally { Pop-Location }
 }
 
 function Update-AgentDatabaseSchemaQuiet {
     if (-not (Test-AgentPythonEnvironment)) { return }
     Push-Location $script:RepoRoot
-    try { python -m ultrafast_memory.app.cli init-db | Out-Null } finally { Pop-Location }
+    try { & (Get-AgentPython) -m ultrafast_memory.app.cli init-db | Out-Null } finally { Pop-Location }
 }
 
 function Invoke-AgentScan {
     if (-not (Test-AgentPythonEnvironment)) { return }
     Push-Location $script:RepoRoot
-    try { python -m ultrafast_memory.app.cli scan examples } finally { Pop-Location }
+    try { & (Get-AgentPython) -m ultrafast_memory.app.cli scan examples } finally { Pop-Location }
 }
 
 function Start-AgentApiServer {
@@ -327,7 +333,7 @@ function Start-AgentApiServer {
     Push-Location $script:RepoRoot
     $previousPythonPath = $env:PYTHONPATH
     $env:PYTHONPATH = (Join-Path $script:RepoRoot "src") + [IO.Path]::PathSeparator + $previousPythonPath
-    try { python -m uvicorn ultrafast_memory.apps.api.main:app --reload --host 127.0.0.1 --port 8000 } finally {
+    try { & (Get-AgentPython) -m uvicorn ultrafast_memory.apps.api.main:app --reload --host 127.0.0.1 --port 8000 } finally {
         $env:PYTHONPATH = $previousPythonPath
         Pop-Location
     }
@@ -336,7 +342,7 @@ function Start-AgentApiServer {
 function Export-AgentBoDataset {
     if (-not (Test-AgentPythonEnvironment)) { return }
     Push-Location $script:RepoRoot
-    try { python -m ultrafast_memory.app.cli export-bo } finally { Pop-Location }
+    try { & (Get-AgentPython) -m ultrafast_memory.app.cli export-bo } finally { Pop-Location }
 }
 
 function Test-AgentExampleDataImported {
@@ -591,7 +597,7 @@ function Start-AgentApiServerBackground {
         $previousPythonPath = $env:PYTHONPATH
         $env:PYTHONPATH = (Join-Path $script:RepoRoot "src") + [IO.Path]::PathSeparator + $previousPythonPath
         try {
-            $process = Start-Process -FilePath "python" `
+            $process = Start-Process -FilePath (Get-AgentPython) `
                 -ArgumentList @("-m", "uvicorn", "ultrafast_memory.apps.api.main:app", "--host", "127.0.0.1", "--port", "$port") `
                 -WorkingDirectory $script:RepoRoot `
                 -WindowStyle Hidden `
