@@ -1,5 +1,15 @@
 # Ultrafast Laser Multi-Process BO Recommendation
 
+## Topic2 E2P-Lite acceptance backend
+
+The independent offline backend is available at `apps.topic2_backend` and uses the shared cores under `packages/`. It does not import Agent, RAG, or LLM code.
+
+```bash
+python -m uvicorn apps.topic2_backend.main:app --host 127.0.0.1 --port 8002
+```
+
+Swagger is served at `http://127.0.0.1:8002/docs`. Third-party instructions and the frozen software-only fixture disclosure are in `deploy/topic2_test/README_TEST.md`.
+
 This repository builds a reproducible code framework for ultrafast-laser process parameter modeling and recommendation.
 
 Current supported workflow:

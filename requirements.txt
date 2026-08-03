@@ -7,3 +7,7 @@ openpyxl
 tabulate
 pytest
 streamlit
+fastapi
+uvicorn
+httpx
+joblib

@@ -13,7 +13,11 @@ outputs/run_log.txt
 # Local runtime databases and task artifacts. Existing tracked research fixtures
 # remain tracked; new local data must never be added by broad git commands.
 data/**
+!data/test_fixture/
+!data/test_fixture/topic2_experiments_v1.csv
 outputs/tasks/**
+outputs/topic2_acceptance/runs/**
+model_artifacts/model-*.joblib
 *.db
 *.sqlite
 *.sqlite3

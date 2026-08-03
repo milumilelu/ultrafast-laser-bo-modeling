@@ -1,0 +1,11 @@
+{
+  "database_schema_version": "topic2-db-v1",
+  "dataset_version": "topic2-fixture-v1",
+  "dataset_hash": "c078181ae86d10ff60a7c37e123e8ef1379c62d1fbe20947d5f1f37436a27451",
+  "fixture_file_sha256": "0e62dfe5a0377a81b04ed437f031ee6f89ca565c5aecf0168198032789590bc9",
+  "record_count": 18,
+  "material_count": 7,
+  "data_origin": "synthetic_test_fixture",
+  "verified_experimental_material_count": 0,
+  "note": "The SQLite file is deterministically initialized from the frozen fixture on first start; it is a software acceptance database, not experimental evidence."
+}
