@@ -14,9 +14,12 @@ export function applyProposalChanges(proposal: AgentProposal): boolean {
       if (typeof changes.materialId === 'string') patch.materialId = changes.materialId
       if (changes.laserType === 'fs' || changes.laserType === 'ps') patch.laserType = changes.laserType
       if (typeof changes.equipmentId === 'string') patch.equipmentId = changes.equipmentId
-      if (typeof changes.geometryType === 'string') patch.geometryType = changes.geometryType
-      if (Array.isArray(changes.targetMetrics)) {
-        patch.targetMetrics = changes.targetMetrics as { target: 'depth_um' | 'roughness_um' }[]
+      if (typeof changes.processType === 'string') patch.processType = changes.processType as 'rectangular_groove' | 'circular_hole' | 'single_line' | 'custom'
+      if (changes.objective === 'quality_first' || changes.objective === 'efficiency_first') {
+        patch.objective = changes.objective
+      }
+      if (typeof changes.processParams === 'object' && changes.processParams !== null) {
+        patch.processParams = changes.processParams as Record<string, string | number>
       }
       if (Object.keys(patch).length === 0) return false
       useTaskContextStore.getState().update(patch)

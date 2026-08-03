@@ -4,10 +4,13 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-import type { LaserType, TargetName } from '../api/types'
+import type { LaserType } from '../api/types'
+
+export type ProcessTaskType = 'rectangular_groove' | 'circular_hole' | 'single_line' | 'custom'
+export type ObjectiveMode = 'quality_first' | 'efficiency_first'
 
 export interface TargetMetric {
-  target: TargetName
+  target: 'depth_um' | 'roughness_um'
 }
 
 export interface TaskContextState {
@@ -17,8 +20,12 @@ export interface TaskContextState {
   materialGrade: string | null
   laserType: LaserType | null
   equipmentId: string | null
-  processType: string | null
-  geometryType: string | null
+  /** 加工任务：矩形槽 / 圆孔 / 单线 / 自定义（与后端 geometry_type 同构的 Canonical ID） */
+  processType: ProcessTaskType | null
+  /** 具体任务参数（矩形槽：槽宽/槽深；圆孔：孔径/孔深；单线：线宽/切深；自定义：描述） */
+  processParams: Record<string, string | number>
+  /** 加工目标：质量优先 / 效率优先（决定后端优化目标） */
+  objective: ObjectiveMode | null
   targetMetrics: TargetMetric[]
   datasetId: string | null
   selectedModelId: string | null
@@ -31,8 +38,9 @@ export interface TaskContextPatch {
   materialGrade?: string | null
   laserType?: LaserType | null
   equipmentId?: string | null
-  processType?: string | null
-  geometryType?: string | null
+  processType?: ProcessTaskType | null
+  processParams?: Record<string, string | number>
+  objective?: ObjectiveMode | null
   targetMetrics?: TargetMetric[]
   datasetId?: string | null
   selectedModelId?: string | null
@@ -63,7 +71,8 @@ function createInitialContext(): TaskContextState {
     laserType: null,
     equipmentId: null,
     processType: null,
-    geometryType: null,
+    processParams: {},
+    objective: null,
     targetMetrics: [],
     datasetId: null,
     selectedModelId: null,
@@ -72,6 +81,28 @@ function createInitialContext(): TaskContextState {
   }
   lastTaskId = initial.taskContextId
   return initial
+}
+
+/** 兼容旧版本持久化数据：geometryType → processType，targetMetrics → objective */
+export function migrateLegacyContext(state: TaskContextState): TaskContextState {
+  const migrated = { ...state, processParams: state.processParams ?? {} }
+  let changed = false
+  if (!migrated.processType && 'geometryType' in migrated) {
+    const legacy = (migrated as unknown as Record<string, unknown>).geometryType
+    if (typeof legacy === 'string' && legacy) {
+      const valid: ProcessTaskType[] = ['rectangular_groove', 'circular_hole', 'single_line', 'custom']
+      migrated.processType = valid.includes(legacy as ProcessTaskType)
+        ? (legacy as ProcessTaskType)
+        : 'custom'
+      changed = true
+    }
+  }
+  if (!migrated.objective && migrated.targetMetrics.length > 0) {
+    migrated.objective =
+      migrated.targetMetrics[0].target === 'roughness_um' ? 'quality_first' : 'efficiency_first'
+    changed = true
+  }
+  return changed ? { ...migrated, updatedAt: migrated.updatedAt } : migrated
 }
 
 interface TaskContextStore {
@@ -107,9 +138,8 @@ export const useTaskContextStore = create<TaskContextStore>()(
           target.materialId !== null &&
           target.laserType !== null &&
           target.equipmentId !== null &&
-          target.geometryType !== null &&
-          target.geometryType !== '' &&
-          target.targetMetrics.length > 0
+          target.processType !== null &&
+          target.objective !== null
         )
       },
     }),
@@ -117,6 +147,7 @@ export const useTaskContextStore = create<TaskContextStore>()(
       name: 'topic2-task-context',
       onRehydrateStorage: () => (state) => {
         if (state && state.context) {
+          state.context = migrateLegacyContext(state.context)
           lastTaskId = state.context.taskContextId
         }
       },

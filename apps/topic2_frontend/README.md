@@ -63,11 +63,14 @@ npm run build -- --mode acceptance   # VITE_ACCEPTANCE_MODE=true
 ## 核心机制
 
 - **Task Context**：全局唯一 ID + 版本号（v1→v2→…）。每次正式修改递增版本，Agent 每次执行绑定 `task_context_id` + `task_context_version`。
-- **Canonical ID**：材料/激光/设备/几何/目标均使用 Backend Canonical ID，界面仅映射显示标签。
+- **Canonical ID**：材料/激光/设备/加工任务/加工目标均使用 Canonical ID，界面仅映射显示标签。
+- **设备管理**：任务页可选择设备型号并展示真实设备参数（波长/脉宽/功率/频率/光斑直径/扫描速度等），支持「新建设备」——通过 Agent 服务创建设备档案；优化页参数范围优先采用当前激活设备的机器边界（machine-bounds），无设备档案时退回数据范围。
+- **加工任务**：矩形槽 / 圆孔 / 单线 / 自定义（自定义任务通过 Agent 对话说明），可设置槽宽、槽深、孔径、孔深、线宽、切深等任务参数并随 Task Context 提供给 Agent。
+- **加工目标**：质量优先 / 效率优先 → 映射为科学计算目标（roughness_um 最小化 / depth_um 最大化），由 Topic2 Backend 执行。
 - **Page Context**：页面与活动 Run/Model 自动注入 Agent 消息前缀。
 - **Agent Proposal**：Agent 修改任务必须经 Proposal → 人工确认（Level 2）；执行级动作（Level 3）保持人工触发。
 - **降级模式**：Agent / RAG / E2P 不可用时，参数辨识、建模、比较、人工模型选择、Vanilla 优化、数据库、运行记录全部可用。
-- **数据真实性**：所有正式指标来自 Backend；前端不做任何验收指标计算与证据虚构。
+- **数据真实性**：所有正式指标来自 Backend；前端不做任何验收指标计算与证据虚构。材料数据来源（合成夹具 / 真实加工数据）在界面明确标注。
 
 ## 测试
 

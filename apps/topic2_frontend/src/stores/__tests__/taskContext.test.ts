@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { useTaskContextStore } from '../taskContext'
+import { migrateLegacyContext, useTaskContextStore } from '../taskContext'
+import type { TaskContextState } from '../taskContext'
 
 describe('task context store', () => {
   beforeEach(() => {
@@ -21,7 +22,7 @@ describe('task context store', () => {
     store.update({ materialId: 'SiC' })
     expect(useTaskContextStore.getState().context.version).toBe(v1 + 1)
     const v2 = useTaskContextStore.getState().context.version
-    useTaskContextStore.getState().update({ targetMetrics: [{ target: 'depth_um' }] })
+    useTaskContextStore.getState().update({ objective: 'quality_first' })
     expect(useTaskContextStore.getState().context.version).toBe(v2 + 1)
   })
 
@@ -31,12 +32,15 @@ describe('task context store', () => {
       materialId: 'SiC',
       laserType: 'fs',
       equipmentId: 'EQ-TEST-FS',
-      geometryType: 'rectangular_groove',
-      targetMetrics: [{ target: 'depth_um' }],
+      processType: 'rectangular_groove',
+      processParams: { groove_width_um: 200, groove_depth_um: 300 },
+      objective: 'efficiency_first',
     })
     const context = useTaskContextStore.getState().context
     expect(context.materialId).toBe('SiC')
-    expect(context.targetMetrics[0].target).toBe('depth_um')
+    expect(context.processType).toBe('rectangular_groove')
+    expect(context.processParams.groove_width_um).toBe(200)
+    expect(context.objective).toBe('efficiency_first')
     expect(context.updatedAt >= context.createdAt).toBe(true)
   })
 
@@ -47,9 +51,31 @@ describe('task context store', () => {
       materialId: 'SiC',
       laserType: 'fs',
       equipmentId: 'EQ-TEST-FS',
-      geometryType: 'rectangular_groove',
-      targetMetrics: [{ target: 'depth_um' }],
+      processType: 'rectangular_groove',
+      objective: 'efficiency_first',
     })
     expect(useTaskContextStore.getState().isComplete()).toBe(true)
+  })
+
+  it('migrates legacy persisted state (geometryType/targetMetrics)', () => {
+    const legacy = {
+      taskContextId: 'TASK-0099',
+      version: 3,
+      materialId: 'SiC',
+      materialGrade: null,
+      laserType: 'fs',
+      equipmentId: 'EQ-TEST-FS',
+      geometryType: 'rectangular_groove',
+      targetMetrics: [{ target: 'roughness_um' }],
+      datasetId: null,
+      selectedModelId: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    } as unknown as TaskContextState
+
+    const migrated = migrateLegacyContext(legacy)
+    expect(migrated.processType).toBe('rectangular_groove')
+    expect(migrated.objective).toBe('quality_first')
+    expect(migrated.processParams).toEqual({})
   })
 })

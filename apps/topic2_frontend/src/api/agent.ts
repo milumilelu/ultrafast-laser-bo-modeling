@@ -2,7 +2,15 @@
 
 import { config } from '../config'
 import { request } from './client'
-import type { AgentChatResponse, AgentSession } from './types'
+import type {
+  AgentChatResponse,
+  AgentSession,
+  EquipmentProfile,
+  EquipmentProfileBase,
+  EquipmentProfileCreate,
+  EquipmentProfileCreated,
+  MachineBoundsResponse,
+} from './types'
 
 export interface AgentChatPayload {
   session_id?: string | null
@@ -25,5 +33,25 @@ export const agentApi = {
 
   chat(payload: AgentChatPayload): Promise<AgentChatResponse> {
     return request(config.agentApiUrl, 'POST', '/chat', payload, { timeoutMs: 120_000 })
+  },
+
+  listEquipmentProfiles(): Promise<EquipmentProfileBase[]> {
+    return request(config.agentApiUrl, 'GET', '/equipment/profiles')
+  },
+
+  getEquipmentProfile(id: string): Promise<EquipmentProfile> {
+    return request(config.agentApiUrl, 'GET', `/equipment/profiles/${id}`)
+  },
+
+  createEquipmentProfile(payload: EquipmentProfileCreate): Promise<EquipmentProfileCreated> {
+    return request(config.agentApiUrl, 'POST', '/equipment/profiles', payload)
+  },
+
+  activateEquipmentProfile(id: string): Promise<{ equipment_profile_id: string; is_active: boolean }> {
+    return request(config.agentApiUrl, 'POST', `/equipment/profiles/${id}/activate`)
+  },
+
+  machineBounds(): Promise<MachineBoundsResponse> {
+    return request(config.agentApiUrl, 'GET', '/equipment/active/machine-bounds')
   },
 }

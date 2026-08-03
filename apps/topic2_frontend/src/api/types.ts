@@ -277,3 +277,68 @@ export interface AgentChatResponse {
   blocked_stages: string[]
   next_required_action: Record<string, unknown>
 }
+
+/* --------------------------- Equipment profiles --------------------------- */
+
+export interface EquipmentProfileBase {
+  equipment_profile_id: string
+  profile_name: string
+  machine_id: string | null
+  manufacturer: string | null
+  model: string | null
+  location: string | null
+  status: string
+  is_active: number
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  calibration_date: string | null
+  valid_until: string | null
+  notes: string | null
+}
+
+export interface EquipmentProfile extends EquipmentProfileBase {
+  laser_source: Record<string, number | string | null>
+  optical_setup: Record<string, number | string | null>
+  motion_system: Record<string, number | string | null>
+  process_capability: Record<string, number | string | null>
+  revision_id: string | null
+}
+
+export interface EquipmentProfileCreate {
+  profile_name: string
+  machine_id?: string | null
+  manufacturer?: string | null
+  model?: string | null
+  location?: string | null
+  notes?: string | null
+  laser_source: Record<string, unknown>
+  optical_setup: Record<string, unknown>
+  motion_system: Record<string, unknown>
+  process_capability: Record<string, unknown>
+  set_active: boolean
+}
+
+export interface EquipmentProfileCreated {
+  equipment_profile_id: string
+  revision_id: string
+  is_active: boolean
+}
+
+export interface TunableCapability {
+  min: number
+  max: number
+  unit: string
+  role: string
+}
+
+export interface MachineBoundsResponse {
+  active: boolean
+  equipment_profile_id?: string
+  profile_name?: string
+  revision_id?: string
+  fixed_conditions: Record<string, number>
+  tunable_capabilities: Record<string, TunableCapability>
+  machine_bounds: Record<string, [number, number]>
+  missing_equipment_fields: string[]
+}

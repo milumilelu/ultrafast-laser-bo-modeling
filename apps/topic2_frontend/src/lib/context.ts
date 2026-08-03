@@ -1,7 +1,14 @@
 /** Build the structured context block the Agent receives for every message.
  *  Values come from the real TaskContext / PageContext stores — never invented. */
 
-import { laserTypeLabel, materialLabel, targetLabel } from '../lib/canonical'
+import {
+  laserTypeLabel,
+  materialLabel,
+  objectiveLabel,
+  processParamLabel,
+  processTaskLabel,
+  targetLabel,
+} from '../lib/canonical'
 import type { PageName } from '../stores/pageContext'
 import type { TaskContextState } from '../stores/taskContext'
 
@@ -11,11 +18,15 @@ export function formatTaskContextLine(context: TaskContextState | null): string 
     `材料=${materialLabel(context.materialId)}(${context.materialId})`,
     `激光=${laserTypeLabel(context.laserType)}`,
     `设备=${context.equipmentId ?? '未设置'}`,
-    `加工=${context.geometryType ?? '未设置'}`,
-    `目标=${context.targetMetrics
-      .map((metric) => targetLabel(metric.target))
-      .join('+')}`,
+    `加工任务=${context.processType ? processTaskLabel(context.processType) : '未设置'}`,
+    `加工目标=${context.objective ? objectiveLabel(context.objective) : '未设置'}`,
   ]
+  const params = Object.entries(context.processParams)
+    .filter(([, value]) => value !== '' && value !== null && value !== undefined)
+    .map(([key, value]) => `${processParamLabel(key) ?? key}=${String(value)}`)
+  if (params.length > 0) parts.push(`任务参数=${params.join(',')}`)
+  const targets = context.targetMetrics.map((metric) => targetLabel(metric.target))
+  if (targets.length > 0) parts.push(`科学目标=${targets.join('+')}`)
   return parts.join(' / ')
 }
 

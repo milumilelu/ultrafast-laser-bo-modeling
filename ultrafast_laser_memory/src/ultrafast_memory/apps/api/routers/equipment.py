@@ -37,6 +37,18 @@ def equipment_profiles() -> list[dict]:
     return list_equipment_profiles()
 
 
+@router.get("/profiles/{equipment_profile_id}")
+def equipment_profile_detail(equipment_profile_id: str) -> dict:
+    from ultrafast_memory.db.init_db import init_database
+    from ultrafast_memory.equipment.service import get_equipment_profile
+
+    init_database()
+    try:
+        return get_equipment_profile(equipment_profile_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/profiles/{equipment_profile_id}/activate")
 def equipment_profile_activate(equipment_profile_id: str) -> dict:
     from ultrafast_memory.db.init_db import init_database

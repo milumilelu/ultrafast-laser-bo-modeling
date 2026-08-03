@@ -2,7 +2,12 @@
 
 import { useNavigate } from 'react-router-dom'
 
-import { formatTargetGoal, laserTypeLabel, materialLabel, targetLabel } from '../lib/canonical'
+import {
+  laserTypeLabel,
+  materialLabel,
+  objectiveLabel,
+  processTaskLabel,
+} from '../lib/canonical'
 import { useTaskContextStore } from '../stores/taskContext'
 
 export function TaskContextBar() {
@@ -29,16 +34,12 @@ export function TaskContextBar() {
         <span>{context.equipmentId ?? '—'}</span>
       </span>
       <span className="tc-item">
-        <span className="tc-key">加工</span>
-        <span>{context.geometryType ?? '—'}</span>
+        <span className="tc-key">加工任务</span>
+        <span>{context.processType ? processTaskLabel(context.processType) : '—'}</span>
       </span>
       <span className="tc-item">
-        <span className="tc-key">目标</span>
-        <span>
-          {context.targetMetrics.length > 0
-            ? context.targetMetrics.map((m) => targetLabel(m.target) + '（' + formatTargetGoal(m.target) + '）').join(' + ')
-            : '—'}
-        </span>
+        <span className="tc-key">加工目标</span>
+        <span>{context.objective ? objectiveLabel(context.objective) : '—'}</span>
       </span>
       <span className="tc-item">
         <span className="tc-key">数据集</span>

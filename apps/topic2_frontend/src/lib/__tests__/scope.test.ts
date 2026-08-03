@@ -9,8 +9,8 @@ function completeContext() {
     materialId: 'SiC',
     laserType: 'fs',
     equipmentId: 'EQ-TEST-FS',
-    geometryType: 'rectangular_groove',
-    targetMetrics: [{ target: 'depth_um' }],
+    processType: 'rectangular_groove',
+    objective: 'efficiency_first',
   })
   return useTaskContextStore.getState().context
 }
@@ -20,7 +20,7 @@ describe('task context to scope', () => {
     useTaskContextStore.setState({ context: useTaskContextStore.getState().reset() })
   })
 
-  it('maps a complete task context to the backend scope', () => {
+  it('maps efficiency-first to depth maximization scope', () => {
     const scope = taskContextToScope(completeContext())
     expect(scope).toEqual({
       material: 'SiC',
@@ -29,6 +29,20 @@ describe('task context to scope', () => {
       geometry_type: 'rectangular_groove',
       target: 'depth_um',
     })
+  })
+
+  it('maps quality-first to roughness minimization scope', () => {
+    completeContext()
+    useTaskContextStore.getState().update({ objective: 'quality_first' })
+    const scope = taskContextToScope(useTaskContextStore.getState().context)
+    expect(scope.target).toBe('roughness_um')
+  })
+
+  it('maps custom process type to custom geometry canonical id', () => {
+    completeContext()
+    useTaskContextStore.getState().update({ processType: 'custom' })
+    const scope = taskContextToScope(useTaskContextStore.getState().context)
+    expect(scope.geometry_type).toBe('custom')
   })
 
   it('throws when the task context is incomplete', () => {

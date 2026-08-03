@@ -8,7 +8,7 @@ import { DataProfileCard } from '../components/DataProfileCard'
 import { ParameterImportanceChart } from '../components/ParameterImportanceChart'
 import { StatusBadge } from '../components/StatusBadge'
 import { effectClass, effectLabel, formatNumber } from '../lib/format'
-import { parameterLabel, targetLabel } from '../lib/canonical'
+import { objectiveLabel, parameterLabel, processTaskLabel } from '../lib/canonical'
 import { taskContextToScope } from '../lib/scope'
 import { usePageContextStore } from '../stores/pageContext'
 import { useScienceStore } from '../stores/science'
@@ -76,7 +76,10 @@ export function IdentificationPage() {
           )}
         </button>
         <StatusBadge tone="neutral">
-          目标：{context.targetMetrics[0] ? targetLabel(context.targetMetrics[0].target) : '未定义'}
+          加工目标：{context.objective ? objectiveLabel(context.objective) : '未定义'}
+        </StatusBadge>
+        <StatusBadge tone="neutral">
+          加工任务：{context.processType ? processTaskLabel(context.processType) : '未定义'}
         </StatusBadge>
       </div>
 

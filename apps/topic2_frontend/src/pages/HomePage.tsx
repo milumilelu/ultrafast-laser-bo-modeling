@@ -9,7 +9,12 @@ import { EmptyState, ErrorBanner } from '../components/Banners'
 import { StatCard } from '../components/StatCard'
 import { StatusBadge } from '../components/StatusBadge'
 import { formatTimestamp, runTypeLabel } from '../lib/format'
-import { laserTypeLabel, materialLabel } from '../lib/canonical'
+import {
+  laserTypeLabel,
+  materialLabel,
+  objectiveLabel,
+  processTaskLabel,
+} from '../lib/canonical'
 import { useScienceStore } from '../stores/science'
 import { useTaskContextStore } from '../stores/taskContext'
 
@@ -58,10 +63,8 @@ export function HomePage() {
           <StatCard value={context.materialId ? materialLabel(context.materialId) : '未定义'} label="材料" />
           <StatCard value={context.laserType ? laserTypeLabel(context.laserType) : '—'} label="激光" />
           <StatCard value={context.equipmentId ?? '—'} label="设备" />
-          <StatCard
-            value={context.targetMetrics.length > 0 ? context.targetMetrics[0].target : '—'}
-            label="目标指标"
-          />
+          <StatCard value={context.processType ? processTaskLabel(context.processType) : '—'} label="加工任务" />
+          <StatCard value={context.objective ? objectiveLabel(context.objective) : '—'} label="加工目标" />
         </div>
         {context.selectedModelId && (
           <div style={{ marginTop: 8 }}>
