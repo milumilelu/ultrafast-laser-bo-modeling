@@ -9,8 +9,8 @@ from threading import Lock
 from time import perf_counter
 from typing import Any
 
-from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.core.config import get_database_path, load_config
+from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.db.session import get_connection
 from ultrafast_memory.rag.citation_builder import build_citations
@@ -19,11 +19,14 @@ from ultrafast_memory.rag.evidence_pack import build_evidence_pack
 from ultrafast_memory.rag.hybrid_retriever import HybridRetriever
 from ultrafast_memory.rag.index_service import get_index_by_name
 from ultrafast_memory.rag.lexical_index import SQLiteLexicalIndex
-from ultrafast_memory.rag.metadata_filter import apply_metadata_filters
+from ultrafast_memory.rag.metadata_filter import (
+    apply_metadata_filters,
+    evidence_waterfall,
+)
 from ultrafast_memory.rag.reranker import rerank_hits
 from ultrafast_memory.rag.schemas import RagQueryRequest
 from ultrafast_memory.rag.vector_store import SQLiteVectorStore
-
+from ultrafast_shared.ontology import normalize_scope_dict
 
 _QUERY_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _CACHE_LOCK = Lock()
@@ -32,6 +35,9 @@ _CACHE_LOCK = Lock()
 def query_rag(request: RagQueryRequest | dict[str, Any]) -> dict[str, Any]:
     total_started = perf_counter()
     req = request if isinstance(request, RagQueryRequest) else RagQueryRequest.model_validate(request)
+    # Canonical Scope 规范化：查询侧的别名（碳纤维复合板/CFRP/...）在进入缓存与
+    # 过滤前统一为 Canonical ID，别名不会导致缓存分叉。
+    req.filters = normalize_scope_dict(dict(req.filters))
     stage = perf_counter()
     try:
         index = get_index_by_name(req.index_name)
@@ -104,6 +110,7 @@ def query_rag(request: RagQueryRequest | dict[str, Any]) -> dict[str, Any]:
                     )
     retrieval_ms = (perf_counter() - stage) * 1000
     stage = perf_counter()
+    raw_hits = [*results.get("lexical_hits", []), *results.get("vector_hits", [])]
     pack = build_evidence_pack(req.query, req.filters, results["hits"], purpose=req.purpose)
     pack["citations"] = build_citations(pack)
     evidence_pack_ms = (perf_counter() - stage) * 1000
@@ -118,6 +125,7 @@ def query_rag(request: RagQueryRequest | dict[str, Any]) -> dict[str, Any]:
             "total_before_trace": round((perf_counter() - total_started) * 1000, 3),
         },
         "source_retrieval_waterfall_ms": results.get("waterfall_ms") or {},
+        "evidence_waterfall": evidence_waterfall(raw_hits, req.filters, req.purpose),
     }
     if retrieval_failure is not None:
         pack["warnings"].append("Hybrid RAG unavailable; lexical fallback used")

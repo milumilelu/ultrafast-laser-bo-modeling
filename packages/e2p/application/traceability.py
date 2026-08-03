@@ -5,12 +5,20 @@ from __future__ import annotations
 import importlib.metadata
 import platform
 import subprocess
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+
+from ultrafast_e2p.application.traceability import new_run_id, timestamp
 
 from packages.process_data.versioning import canonical_hash
+
+__all__ = [
+    "environment_manifest",
+    "git_commit",
+    "git_worktree_state",
+    "new_run_id",
+    "timestamp",
+]
 
 
 def git_commit(root: Path) -> str:
@@ -70,11 +78,3 @@ def environment_manifest(
         "configuration_hash": canonical_hash(configuration),
         "seed": random_seed,
     }
-
-
-def new_run_id(prefix: str) -> str:
-    return f"{prefix}-{uuid4().hex}"
-
-
-def timestamp() -> str:
-    return datetime.now(UTC).isoformat()

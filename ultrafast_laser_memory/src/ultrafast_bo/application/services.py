@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import asdict
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 from sklearn.gaussian_process import GaussianProcessRegressor
@@ -11,7 +12,10 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from ultrafast_bo.domain.models import BOModelStatus, BORecommendation, BOSample
-
+from ultrafast_e2p.application.soft_prior import (
+    decayed_evidence_weight,
+    log_prior_score,
+)
 
 INTEGER_PARAMETERS = {"passes"}
 LOWER_IS_BETTER = {"Sa_um", "Sa_nm", "Ra_um", "Ra_nm", "form_error_um", "graphitization_score", "defect_score"}
@@ -96,6 +100,7 @@ class OfflineModelingService:
         task_spec: dict[str, Any],
         model_status: BOModelStatus,
         candidate_count: int = 256,
+        prior_spec: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         target = self._select_target(samples, task_spec.get("objective_metric"))
         feature_names = self._select_features(samples, bounds, target)
@@ -137,13 +142,26 @@ class OfflineModelingService:
             score = 0.8 * _normalize_vector(ucb) - 0.2 * center_penalty
         else:
             score = ucb
+        search_prior = prior_spec or {}
+        if search_prior.get("range_preferences"):
+            # E2P soft search prior：文献只改变候选排序偏好，绝不删除合法机器空间。
+            candidate_map = {
+                name: candidates[:, idx] for idx, name in enumerate(feature_names)
+            }
+            prior_score = log_prior_score(candidate_map, search_prior)
+            lambda_t = decayed_evidence_weight(
+                float(task_spec.get("prior_lambda_0", 0.2)),
+                float(task_spec.get("prior_alpha", 0.1)),
+                len(model_rows),
+            )
+            score = _normalize_vector(score) + lambda_t * prior_score
         selected_index = int(np.argmax(score))
         selected = {
             name: _parameter_value(name, float(candidates[selected_index, idx]))
             for idx, name in enumerate(feature_names)
         }
         predicted_raw = float(mean[selected_index] * sign)
-        return {
+        result = {
             "parameters": selected,
             "target_metric": target,
             "predicted_mean": predicted_raw,
@@ -153,6 +171,10 @@ class OfflineModelingService:
             "model_rows": len(model_rows),
             "model": "GaussianProcessRegressor(Matern)",
         }
+        if search_prior.get("range_preferences"):
+            result["prior_spec"] = search_prior
+            result["search_prior_applied"] = True
+        return result
 
     def _select_target(self, samples: list[BOSample], requested: str | None) -> str:
         candidates = [requested] if requested else list(TARGET_PRIORITY)
@@ -254,7 +276,9 @@ class _BOCoreEngine:
         normalized_bounds = _numeric_bounds(machine_bounds)
         if not normalized_bounds:
             raise BOBlockedError("machine bounds contain no numeric ranges")
-        bounded, approval_ids, prior_trace = _apply_approved_priors(
+        # 机器边界永远是唯一硬约束；approved prior 只编译为 soft search prior。
+        bounded = {name: list(value) for name, value in normalized_bounds.items()}
+        prior_spec, approval_ids, prior_trace = _compile_prior_spec(
             normalized_bounds, prior_items
         )
         approval_ids = list(dict.fromkeys([*gate_approval_ids, *approval_ids]))
@@ -303,6 +327,7 @@ class _BOCoreEngine:
                 task_spec,
                 model_status,
                 int(task_spec.get("candidate_count", 256)),
+                prior_spec=prior_spec,
             )
         except BOBlockedError as exc:
             parameters = _cold_start_candidate(bounded)
@@ -446,7 +471,29 @@ def _apply_approved_priors(
     bounds: dict[str, list[float]],
     priors: Iterable[dict[str, Any]],
 ) -> tuple[dict[str, list[float]], list[str], list[dict[str, Any]]]:
-    result = {name: list(value) for name, value in bounds.items()}
+    """兼容占位：机器边界不受 prior 收缩，直接返回机器边界副本。
+
+    （正式路径使用 _compile_prior_spec 生成 soft search prior。）
+    """
+    return (
+        {name: list(value) for name, value in bounds.items()},
+        [],
+        [],
+    )
+
+
+def _compile_prior_spec(
+    bounds: dict[str, list[float]],
+    priors: Iterable[dict[str, Any]],
+) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+    """approved prior → E2P soft search prior。
+
+    只编译与机器边界有交集的区间偏好；先验只影响候选排序，
+    绝不删除合法机器空间（与 E2P Soft Prior 原则一致）。
+    """
+    from ultrafast_e2p.application.soft_prior import PRIOR_SPEC_VERSION
+
+    preferences = []
     approval_ids: list[str] = []
     trace: list[dict[str, Any]] = []
     for prior in priors:
@@ -455,23 +502,61 @@ def _apply_approved_priors(
         if not approval_id:
             trace.append({"step": "knowledge_prior", "status": "ignored_unapproved"})
             continue
-        if parameter not in result:
-            trace.append({"step": "knowledge_prior", "status": "ignored_unknown_parameter", "approval_id": approval_id})
+        if parameter not in bounds:
+            trace.append(
+                {
+                    "step": "knowledge_prior",
+                    "status": "ignored_unknown_parameter",
+                    "approval_id": approval_id,
+                }
+            )
             continue
         try:
             lower = float(prior["lower_bound"])
             upper = float(prior["upper_bound"])
         except (KeyError, TypeError, ValueError):
-            trace.append({"step": "knowledge_prior", "status": "ignored_invalid", "approval_id": approval_id})
+            trace.append(
+                {"step": "knowledge_prior", "status": "ignored_invalid", "approval_id": approval_id}
+            )
             continue
-        machine_lower, machine_upper = result[parameter]
-        narrowed = [max(machine_lower, lower), min(machine_upper, upper)]
-        if narrowed[0] > narrowed[1]:
-            raise BOBlockedError(f"approved prior conflicts with machine bounds: {parameter}")
-        result[parameter] = narrowed
+        machine_lower, machine_upper = bounds[parameter]
+        intersection = [max(machine_lower, lower), min(machine_upper, upper)]
+        if intersection[0] > intersection[1]:
+            trace.append(
+                {
+                    "step": "knowledge_prior",
+                    "status": "ignored_outside_machine_bounds",
+                    "approval_id": approval_id,
+                    "parameter": parameter,
+                }
+            )
+            continue
+        preferences.append(
+            {
+                "claim_id": str(approval_id),
+                "parameter": parameter,
+                "lower": float(intersection[0]),
+                "upper": float(intersection[1]),
+                "strength": "strong",
+                "fixed_weight": 1.0,
+                "semantic_role": "approved_prior",
+            }
+        )
         approval_ids.append(str(approval_id))
-        trace.append({"step": "knowledge_prior", "status": "applied", "approval_id": approval_id, "parameter": parameter})
-    return result, approval_ids, trace
+        trace.append(
+            {
+                "step": "knowledge_prior",
+                "status": "applied_soft",
+                "approval_id": approval_id,
+                "parameter": parameter,
+                "intersection": intersection,
+            }
+        )
+    prior_spec = {
+        "prior_spec_version": PRIOR_SPEC_VERSION,
+        "range_preferences": preferences,
+    }
+    return prior_spec, approval_ids, trace
 
 
 def _normalize_vector(values: np.ndarray) -> np.ndarray:

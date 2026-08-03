@@ -1,12 +1,24 @@
-"""Rule-based E2P model policy; Group-CV remains the final authority."""
+"""Topic2 adapter: rule-based E2P model policy (delegated to ultrafast_e2p)."""
 
 from __future__ import annotations
 
-from packages.e2p.domain.evidence import EvidenceBundle
-from packages.process_contracts.schemas import DataProfile, EvidenceClaimType, TaskScope
-from packages.process_modeling.model_registry import ACCEPTANCE_MODELS
+from typing import Any
 
-MODEL_POLICY_VERSION = "e2p-model-policy-v1"
+from ultrafast_e2p.application.model_policy import (
+    MODEL_POLICY_VERSION,
+)
+from ultrafast_e2p.application.model_policy import (
+    decide_model_policy as _decide,
+)
+
+from packages.e2p.application._adapter import (
+    evidence_claim_to_e2p,
+    task_scope_to_e2p,
+)
+from packages.e2p.domain.evidence import EvidenceBundle
+from packages.process_contracts.schemas import DataProfile, TaskScope
+
+__all__ = ["MODEL_POLICY_VERSION", "decide_model_policy"]
 
 
 def decide_model_policy(
@@ -14,53 +26,18 @@ def decide_model_policy(
     profile: DataProfile,
     bundle: EvidenceBundle,
     configured_candidates: list[str] | None = None,
-) -> dict:
-    candidates = configured_candidates or list(ACCEPTANCE_MODELS)
-    unsupported = set(candidates).difference(ACCEPTANCE_MODELS)
-    if unsupported:
-        raise ValueError(
-            f"model policy contains unsupported candidates: {sorted(unsupported)}"
-        )
-    preferred = (
-        ["GPR", "RSM"]
-        if profile.n_unique_designs < 30
-        else ["RandomForest", "HistGradientBoosting", "GPR"]
+) -> dict[str, Any]:
+    from ultrafast_e2p.domain.evidence import EvidenceBundle as E2PBundle
+
+    claims = [evidence_claim_to_e2p(item) for item in bundle.accepted]
+    e2p_bundle = E2PBundle(
+        candidates=claims,
+        accepted=claims,
+        applicability_results=list(bundle.applicability_results),
     )
-    reasons = ["low_dimensional_continuous_input", "bo_downstream"]
-    if profile.n_unique_designs < 30:
-        reasons.append("small_sample")
-    else:
-        reasons.append("moderate_or_large_sample")
-    claim_types = {item.claim_type for item in bundle.accepted}
-    interpretability = bool(
-        claim_types.intersection(
-            {
-                EvidenceClaimType.PARAMETER_DIRECTION,
-                EvidenceClaimType.RELATIVE_IMPORTANCE,
-            }
-        )
+    return _decide(
+        task_scope_to_e2p(task),
+        profile.model_dump(mode="json"),
+        e2p_bundle,
+        configured_candidates,
     )
-    if interpretability:
-        preferred = ["RSM", *[name for name in preferred if name != "RSM"]]
-        reasons.append("interpretable_evidence_alignment")
-    historical_preferences = [
-        item.claim.get("model")
-        for item in bundle.accepted
-        if item.claim_type == EvidenceClaimType.HISTORICAL_MODEL
-        and item.claim.get("model") in candidates
-    ]
-    if historical_preferences:
-        preferred = list(dict.fromkeys([*historical_preferences, *preferred]))
-        reasons.append("approved_historical_model_evidence")
-    return {
-        "model_policy_version": MODEL_POLICY_VERSION,
-        "candidate_models": candidates,
-        "preferred_models": preferred,
-        "requirements": {
-            "uncertainty_required": True,
-            "interpretability_preferred": interpretability,
-        },
-        "reason_codes": reasons,
-        "final_selection_rule": "Group-CV by RMSE, then MAE; policy does not select the final model",
-        "scope": task.model_dump(mode="json"),
-    }

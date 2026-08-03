@@ -3,11 +3,15 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ultrafast_shared.ontology import resolve
 
 FILTER_FIELDS = {
     "scenario_id", "material", "material_grade", "process_type", "component_type",
     "laser_type", "evidence_level", "review_status", "section_type",
 }
+
+# 这些字段在比较前先做 Canonical ID 解析（碳纤维复合板 == CFRP == carbon fiber reinforced polymer）
+CANONICAL_FILTER_KEYS = {"material", "process_type", "laser_type"}
 
 REVIEWED_STATUSES = {
     "accepted", "approved", "reviewed", "accepted_to_rag",
@@ -21,6 +25,12 @@ TARGET_LEVEL_RANK = {
     "LEVEL_4_VALIDATED_RULE": 4,
     "LEVEL_5_BO_TRAINING_SAMPLE": 5,
 }
+
+
+def _canonical_for(key: str, value: Any) -> Any:
+    if key not in CANONICAL_FILTER_KEYS or not isinstance(value, str):
+        return value
+    return resolve(key, value) or value
 
 
 def metadata_for_hit(hit: dict[str, Any]) -> dict[str, Any]:
@@ -60,13 +70,54 @@ def matches_filters(hit: dict[str, Any], filters: dict[str, Any] | None) -> bool
             if key == "material_grade" and not actual:
                 actual = metadata.get("material", hit.get("material"))
             allowed = expected if isinstance(expected, list) else [expected]
-            if actual not in allowed:
+            if not _value_matches(actual, allowed, key):
                 return False
     return True
 
 
+def _value_matches(actual: Any, allowed: list[Any], key: str) -> bool:
+    actual_values = actual if isinstance(actual, list) else [actual]
+    for item in actual_values:
+        for expected in allowed:
+            if _canonical_for(key, item) == _canonical_for(key, expected):
+                return True
+    return False
+
+
 def apply_metadata_filters(hits: list[dict[str, Any]], filters: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [hit for hit in hits if matches_filters(hit, filters)]
+
+
+def evidence_waterfall(
+    raw_hits: list[dict[str, Any]],
+    filters: dict[str, Any] | None,
+    purpose: str,
+) -> dict[str, int]:
+    """检索漏斗：raw → scope_match → reviewed → purpose_eligible → prior_eligible。
+
+    每一层被过滤掉的证据都能说明原因（scope 不匹配 / 未审核 / 权限不足）。
+    """
+    scope_matched = apply_metadata_filters(raw_hits, filters)
+    reviewed = [
+        hit
+        for hit in scope_matched
+        if str(hit.get("review_status") or metadata_for_hit(hit).get("review_status") or "")
+        in REVIEWED_STATUSES
+    ]
+    purpose_eligible = [hit for hit in reviewed if enforce_purpose(hit, purpose)]
+    prior_eligible = [
+        hit
+        for hit in purpose_eligible
+        if evidence_authority(hit) in {"process_prior", "validated_rule"}
+        and enforce_purpose(hit, "bo")
+    ]
+    return {
+        "raw_hits": len(raw_hits),
+        "scope_match": len(scope_matched),
+        "reviewed": len(reviewed),
+        "purpose_eligible": len(purpose_eligible),
+        "prior_eligible": len(prior_eligible),
+    }
 
 
 def enforce_purpose(hit: dict[str, Any], purpose: str) -> bool:

@@ -17,6 +17,10 @@
 | 简化/完整/跳过试切 | implemented | 是 | 版本化 SQLite 表 | 不控制真实设备 |
 | KnowledgeUseGate 与单次聚合审核 | implemented | 是 | append-only 审计 | 单用户显式审核，不是多用户 RBAC |
 | Runtime/NDJSON/性能 waterfall | implemented | 是 | 单调公开事件 | 不公开 hidden reasoning |
+| Canonical Ontology / Semantic Scope | implemented | 是 | 材料/工艺/激光/目标别名 → Canonical ID | 别名表随语料扩展 |
+| RAG Gold Benchmark | implemented | 是 | 10 条种子问题 + scope Recall@K runner | 回答层指标后续接入 Ragas |
+| E2P Core (`ultrafast_e2p`) | implemented | 是 | EvidenceClaim(semantic_role) → Applicability → PriorSpec → ModelPolicy | Prior Conflict 闭环为下一迭代 |
+| E2P Soft Search Prior | implemented | 是 | 机器边界唯一硬约束；prior 只改变候选排序 | 科研版 prior-augmented acquisition 后续 |
 | Demo Mode / Doctor / 任务报告 | implemented | 是 | 确定性离线 fixture | Demo 测量不是实际机床结果 |
 
 ## 唯一正式入口

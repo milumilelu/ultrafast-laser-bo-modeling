@@ -11,6 +11,10 @@ Status is based on executable code, tests, Demo replay and final measurements. I
 | Domain Packs | implemented | CRL/TGV/film-cooling/cover-glass/surface-texturing tests | Additional processes are future packs |
 | Equipment Memory | implemented | Profiles, immutable revisions, active bounds, override validation | User must provide/calibrate real equipment values |
 | RAG/Literature | implemented | 8,512 corpus chunks, hybrid retrieval, vector-matrix/revision cache, FTS fallback, citations | OCR/visual formula understanding excluded |
+| Canonical Ontology / Semantic Scope | implemented | `ultrafast_shared/ontology`: 材料/工艺/激光/目标别名 → Canonical ID；RAG 查询与 metadata 过滤统一 canonical；CFRP 中英文别名回归测试 | 别名表需要随语料扩展 |
+| RAG Gold Benchmark | implemented | `benchmarks/rag_gold_benchmark.jsonl` 10 条种子问题 + scope Recall@K runner；schema 测试 | 回答层指标（Ragas）后续接入 |
+| E2P Core (`ultrafast_e2p`) | implemented | EvidenceClaim(semantic_role)/EvidenceBundle/ApplicabilityReport/PriorSpec；compiler/applicability/model_policy/soft_prior；Topic2 侧 `packages/e2p` 为契约适配层 | Prior Conflict 闭环（Observation → λ_E）为下一迭代 |
+| E2P Soft Search Prior | implemented | Agent BO 的 approved prior 由硬缩 bounds 改为 soft prior（机器边界仍是唯一硬约束）；越界 prior 记录 ignored 而非报错 | 科研版 prior-augmented acquisition 后续 |
 | Knowledge Candidate/Review | implemented | Candidate review plus KnowledgeUseGate, scoped approval/reuse/revoke and append-only actions | Single-user workflow, no RBAC |
 | Process Memory | implemented | Structured retrieval of experiments, approved BO samples, validated rules and reviewed experience with provenance | Literature RAG remains a separate optional source |
 | Human-governed learning | implemented | Result recording creates BO/knowledge candidates; explicit BO approval materializes a training sample | No automatic RAG/rule/sample promotion; model activation remains separate |

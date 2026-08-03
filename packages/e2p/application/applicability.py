@@ -1,50 +1,26 @@
-"""Deterministic Evidence scope applicability rules."""
+"""Topic2 adapter: deterministic Evidence scope applicability rules (delegated to ultrafast_e2p)."""
 
 from __future__ import annotations
 
-from packages.process_contracts.schemas import EvidenceScope, TaskScope
+from ultrafast_e2p.application.applicability import assess_applicability as _assess
 
-
-def _match(task_value: str | None, evidence_value: str | None) -> bool | None:
-    if evidence_value is None:
-        return None
-    return task_value == evidence_value
+from packages.e2p.application._adapter import (
+    evidence_claim_to_e2p,
+    task_scope_to_e2p,
+)
+from packages.process_contracts.schemas import Evidence, TaskScope
 
 
 def assess_applicability(
-    task: TaskScope, evidence: EvidenceScope
+    task: TaskScope, evidence: Evidence
 ) -> dict[str, bool | str | None]:
-    result: dict[str, bool | str | None] = {
-        "material_match": _match(task.material, evidence.material),
-        "laser_type_match": _match(task.laser_type, evidence.laser_type),
-        "geometry_match": _match(task.geometry_type, evidence.geometry_type),
-        "equipment_match": _match(task.equipment_id, evidence.equipment_id),
-        "target_match": _match(task.target, evidence.target),
+    report = _assess(task_scope_to_e2p(task), evidence_claim_to_e2p(evidence))
+    return {
+        "evidence_id": report.claim_id,
+        "material_match": report.material_match,
+        "laser_type_match": report.laser_type_match,
+        "geometry_match": report.geometry_match,
+        "equipment_match": report.equipment_match,
+        "target_match": report.target_metric_match,
+        "transfer_level": report.transfer_class,
     }
-    incompatible = any(
-        result[key] is False
-        for key in ("laser_type_match", "geometry_match", "target_match")
-    )
-    if incompatible:
-        transfer = "none"
-    elif all(
-        result[key] is True
-        for key in (
-            "material_match",
-            "laser_type_match",
-            "geometry_match",
-            "equipment_match",
-            "target_match",
-        )
-    ):
-        transfer = "strong"
-    elif (
-        result["material_match"] is True
-        and result["laser_type_match"] is True
-        and result["geometry_match"] is True
-    ):
-        transfer = "medium" if result["equipment_match"] is False else "strong"
-    else:
-        transfer = "weak"
-    result["transfer_level"] = transfer
-    return result

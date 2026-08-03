@@ -6,6 +6,12 @@ from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.db.init_db import init_database
 from ultrafast_memory.db.session import get_connection
+from ultrafast_shared.ontology import normalize_scope_dict
+
+
+def _normalized_metadata(candidate: dict) -> dict:
+    """入库前把材料/工艺/激光等字段规范化为 Canonical ID。"""
+    return normalize_scope_dict(candidate.get("metadata") or candidate)
 
 
 def build_rag_document_from_candidate(candidate: dict, source: dict) -> dict:
@@ -32,26 +38,28 @@ def build_rag_document_from_candidate(candidate: dict, source: dict) -> dict:
             f"审核状态：{candidate.get('review_status') or ''}",
         ]
     )
-    metadata = {
-        "source_id": source.get("source_id"),
-        "candidate_id": candidate.get("candidate_id"),
-        "title": source.get("title"),
-        "url": source.get("url"),
-        "doi": source.get("doi"),
-        "authors": source.get("authors"),
-        "evidence_type": candidate.get("evidence_type"),
-        "review_status": candidate.get("review_status"),
-        "target_level": candidate.get("target_level"),
-        "evidence_level": candidate.get("evidence_level"),
-        "material": candidate.get("material"),
-        "process_type": candidate.get("process_type"),
-        "component_type": candidate.get("component_type"),
-        "parameter": candidate.get("parameter") or {},
-        "condition": candidate.get("condition") or {},
-        "usable_for": candidate.get("usable_for") or [],
-        "not_usable_for": candidate.get("not_usable_for") or [],
-        "confidence": candidate.get("confidence"),
-    }
+    metadata = _normalized_metadata(
+        {
+            "source_id": source.get("source_id"),
+            "candidate_id": candidate.get("candidate_id"),
+            "title": source.get("title"),
+            "url": source.get("url"),
+            "doi": source.get("doi"),
+            "authors": source.get("authors"),
+            "evidence_type": candidate.get("evidence_type"),
+            "review_status": candidate.get("review_status"),
+            "target_level": candidate.get("target_level"),
+            "evidence_level": candidate.get("evidence_level"),
+            "material": candidate.get("material"),
+            "process_type": candidate.get("process_type"),
+            "component_type": candidate.get("component_type"),
+            "parameter": candidate.get("parameter") or {},
+            "condition": candidate.get("condition") or {},
+            "usable_for": candidate.get("usable_for") or [],
+            "not_usable_for": candidate.get("not_usable_for") or [],
+            "confidence": candidate.get("confidence"),
+        }
+    )
     record = {
         "rag_doc_id": rag_doc_id,
         "source_id": source.get("source_id"),

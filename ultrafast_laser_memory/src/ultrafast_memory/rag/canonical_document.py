@@ -9,6 +9,7 @@ from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.db.init_db import init_database
 from ultrafast_memory.db.session import get_connection
+from ultrafast_shared.ontology import normalize_scope_dict
 
 
 def materialize_rag_document(rag_doc_id: str) -> dict[str, str]:
@@ -36,14 +37,16 @@ def materialize_rag_document(rag_doc_id: str) -> dict[str, str]:
     review_status = "accepted"
     usable_for = _as_list(metadata.get("usable_for"))
     not_usable_for = _as_list(metadata.get("not_usable_for"))
+    # 入库元数据统一 Canonical ID（材料/工艺/激光别名 → canonical）
+    normalized = normalize_scope_dict(metadata)
     chunk_metadata = {
         **metadata,
         "paper_id": paper_id,
         "rag_doc_id": rag_doc_id,
         "source_type": "reviewed_knowledge",
         "title": title,
-        "material": metadata.get("material"),
-        "process_type": metadata.get("process_type"),
+        "material": normalized.get("material", metadata.get("material")),
+        "process_type": normalized.get("process_type", metadata.get("process_type")),
         "component_type": metadata.get("component_type"),
         "evidence_level": evidence_level,
         "review_status": review_status,
@@ -65,11 +68,11 @@ def materialize_rag_document(rag_doc_id: str) -> dict[str, str]:
         "source": "reviewed_knowledge",
         "url": metadata.get("url"),
         "scenario_id": metadata.get("scenario_id"),
-        "material": metadata.get("material"),
+        "material": normalized.get("material", metadata.get("material")),
         "material_grade": metadata.get("material_grade"),
         "component_type": metadata.get("component_type"),
-        "process_type": metadata.get("process_type"),
-        "laser_type": metadata.get("laser_type"),
+        "process_type": normalized.get("process_type", metadata.get("process_type")),
+        "laser_type": normalized.get("laser_type", metadata.get("laser_type")),
         "wavelength_nm": None,
         "pulse_width_fs": None,
         "power_or_energy": None,

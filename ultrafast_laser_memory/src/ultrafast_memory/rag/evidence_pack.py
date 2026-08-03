@@ -4,11 +4,12 @@ import json
 from typing import Any
 
 from ultrafast_memory.rag.metadata_filter import (
-    evidence_authority,
     enforce_purpose,
+    evidence_authority,
     metadata_for_hit,
 )
 from ultrafast_memory.rag.schemas import EvidenceHit, EvidencePack
+from ultrafast_shared.ontology import resolve
 
 
 def build_evidence_pack(
@@ -67,8 +68,8 @@ def build_evidence_pack(
         eligible_hits = [hit for hit in evidence_hits if hit.authority_level != "candidate"]
     paper_count = len({hit.paper_id for hit in eligible_hits})
     matched_condition = any(
-        (not filters.get("material") or hit.material == filters.get("material"))
-        and (not filters.get("process_type") or hit.process_type == filters.get("process_type"))
+        _scope_matches(hit, "material", filters.get("material"))
+        and _scope_matches(hit, "process_type", filters.get("process_type"))
         for hit in eligible_hits
     )
     if len(eligible_hits) >= 3 and paper_count >= 2 and matched_condition:
@@ -92,6 +93,13 @@ def build_evidence_pack(
         missing_evidence=missing,
         warnings=warnings,
     ).model_dump(mode="json")
+
+
+def _scope_matches(hit: EvidenceHit, kind: str, expected: Any) -> bool:
+    if not expected:
+        return True
+    actual = hit.material if kind == "material" else hit.process_type
+    return resolve(kind, actual) == resolve(kind, str(expected))
 
 
 def _as_list(value: Any) -> list[str]:
