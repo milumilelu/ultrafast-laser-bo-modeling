@@ -1,6 +1,5 @@
-from pydantic import BaseModel
+"""Deprecated: moved to ultrafast_app.demo."""
 
+from ultrafast_app.demo.schemas import *
 
-class DemoRunRequest(BaseModel):
-    approve_review: bool = False
-    selected_trial_mode: str | None = None
+__all__ = ["DemoRunRequest"]

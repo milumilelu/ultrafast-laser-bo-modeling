@@ -1,3 +1,1 @@
-from ultrafast_memory.doctor.service import DoctorService
-
-__all__ = ["DoctorService"]
+"""Deprecated: moved to ultrafast_app.doctor."""

@@ -1,1 +1,1 @@
-"""Transport applications for the modular monolith."""
+"""Deprecated: API composition moved to ultrafast_app.api."""

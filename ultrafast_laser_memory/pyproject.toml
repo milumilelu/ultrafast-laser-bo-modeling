@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.scripts]
-ultrafast = "ultrafast_memory.app.main:main"
+ultrafast = "ultrafast_app.main:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "httpx>=0.25", "ruff>=0.5", "import-linter>=2.13"]
@@ -39,4 +39,5 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+
 

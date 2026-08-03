@@ -1,1 +1,1 @@
-"""Deterministic offline demo application package."""
+"""Deprecated: moved to ultrafast_app.demo."""

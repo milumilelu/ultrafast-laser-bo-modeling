@@ -1,20 +1,5 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+"""Deprecated: API composition moved to ultrafast_app.api."""
 
-from ultrafast_memory.apps.api.routers import ROUTERS
+from ultrafast_app.api.main import app, create_app
 
-
-def create_app() -> FastAPI:
-    application = FastAPI(title="Ultrafast Laser Agent", version="0.2.0")
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-    for router in ROUTERS:
-        application.include_router(router)
-    return application
-
-
-app = create_app()
+__all__ = ["app", "create_app"]
