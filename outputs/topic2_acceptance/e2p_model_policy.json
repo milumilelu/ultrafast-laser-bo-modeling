@@ -1,0 +1,33 @@
+{
+  "candidate_models": [
+    "RSM",
+    "GPR",
+    "RandomForest",
+    "HistGradientBoosting"
+  ],
+  "final_selection_rule": "Group-CV by RMSE, then MAE; policy does not select the final model",
+  "model_policy_version": "e2p-model-policy-v1",
+  "preferred_models": [
+    "GPR",
+    "RSM"
+  ],
+  "reason_codes": [
+    "low_dimensional_continuous_input",
+    "bo_downstream",
+    "small_sample"
+  ],
+  "requirements": {
+    "interpretability_preferred": false,
+    "uncertainty_required": true
+  },
+  "run_id": "policy-10a49d3d91c0490d9860ae9d7c83a54d",
+  "scope": {
+    "equipment_id": "EQ-TEST-FS",
+    "geometry_type": "rectangular_groove",
+    "laser_id": "LASER-TEST-FS",
+    "laser_type": "fs",
+    "machine_id": "MACHINE-TEST-A",
+    "material": "SiC",
+    "target": "depth_um"
+  }
+}

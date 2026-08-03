@@ -1,0 +1,69 @@
+{
+  "candidate_parameter_scope": [
+    "pulse_width_ps",
+    "frequency_kHz",
+    "hatch_spacing_um",
+    "passes",
+    "scan_speed_mm_s"
+  ],
+  "claim_boundary": "Identification is limited to the observed candidate parameters and ranges in this dataset.",
+  "dataset_version": "topic2-fixture-v1",
+  "methods": [
+    "rsm_effect",
+    "permutation_importance"
+  ],
+  "results": [
+    {
+      "effect_direction": "positive",
+      "importance": 0.33064121651473977,
+      "method_importance": {
+        "permutation_importance": 0.47182072133682573,
+        "rsm_effect": 0.18946171169265374
+      },
+      "parameter": "scan_speed_mm_s",
+      "rank": 1
+    },
+    {
+      "effect_direction": "positive",
+      "importance": 0.2694050500120312,
+      "method_importance": {
+        "permutation_importance": 0.34934838833140897,
+        "rsm_effect": 0.1894617116926534
+      },
+      "parameter": "hatch_spacing_um",
+      "rank": 2
+    },
+    {
+      "effect_direction": "positive",
+      "importance": 0.2448464753400938,
+      "method_importance": {
+        "permutation_importance": 0.0,
+        "rsm_effect": 0.4896929506801876
+      },
+      "parameter": "passes",
+      "rank": 3
+    },
+    {
+      "effect_direction": "positive",
+      "importance": 0.11863670642740486,
+      "method_importance": {
+        "permutation_importance": 0.17883089033176536,
+        "rsm_effect": 0.058442522523044355
+      },
+      "parameter": "frequency_kHz",
+      "rank": 4
+    },
+    {
+      "effect_direction": "positive",
+      "importance": 0.036470551705730485,
+      "method_importance": {
+        "permutation_importance": 0.0,
+        "rsm_effect": 0.07294110341146097
+      },
+      "parameter": "pulse_width_ps",
+      "rank": 5
+    }
+  ],
+  "run_id": "pi-33511ffbb36f4b92bb0f854e6e54a57a",
+  "target": "depth_um"
+}

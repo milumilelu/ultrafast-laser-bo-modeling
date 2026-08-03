@@ -1,0 +1,65 @@
+{
+  "acquisition": {
+    "lambda_t": 0.11764705882352941,
+    "log_prior": 0.0,
+    "normalized_ucb": 0.8940577855339961,
+    "score": 0.8940577855339961
+  },
+  "machine_bounds": {
+    "frequency_kHz": {
+      "lower": 2.0,
+      "upper": 200.0
+    },
+    "hatch_spacing_um": {
+      "lower": 2.0,
+      "upper": 8.0
+    },
+    "passes": {
+      "lower": 1.0,
+      "upper": 5.0
+    },
+    "pulse_width_ps": {
+      "lower": 0.223,
+      "upper": 2.0
+    },
+    "scan_speed_mm_s": {
+      "lower": 20.0,
+      "upper": 80.0
+    }
+  },
+  "optimization_method": "GaussianProcess+UCB+E2PSoftPrior",
+  "prediction": {
+    "mean": 22.171722162216156,
+    "std": 1.3883716229428151
+  },
+  "prior_spec": {
+    "prior_spec_version": "e2p-soft-prior-v1",
+    "range_preferences": [
+      {
+        "evidence_id": "E-SYNTHETIC-ACCEPTANCE-001",
+        "fixed_weight": 1.0,
+        "lower": 5.0,
+        "parameter": "frequency_kHz",
+        "strength": "strong",
+        "upper": 20.0
+      }
+    ]
+  },
+  "recommendation_changed_by_evidence": true,
+  "recommendation_id": "recommendation-eb38e66083ab50b7",
+  "recommended_parameters": {
+    "frequency_kHz": 5.536469916685803,
+    "hatch_spacing_um": 7.746160448092539,
+    "passes": 5,
+    "pulse_width_ps": 1.777120023523351,
+    "scan_speed_mm_s": 59.335648121317234
+  },
+  "run_id": "bo-6267eb9068d244b2833c42b5fc5c5b58",
+  "vanilla_recommended_parameters": {
+    "frequency_kHz": 198.42431709455488,
+    "hatch_spacing_um": 2.151229682756973,
+    "passes": 5,
+    "pulse_width_ps": 1.2672444047597944,
+    "scan_speed_mm_s": 74.51706635090072
+  }
+}
