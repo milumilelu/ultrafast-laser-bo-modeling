@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Iterable
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,6 +360,28 @@ BASELINE_MIGRATIONS = (
             )""",
             "CREATE INDEX IF NOT EXISTS idx_trial_campaign_task_v2 ON trial_campaign_v2(task_id)",
             "CREATE INDEX IF NOT EXISTS idx_trial_iteration_campaign_v2 ON trial_iteration_v2(campaign_id, iteration_number)",
+        ),
+    ),
+    Migration(
+        migration_id="0013_operator_notes_and_iteration_uniqueness",
+        description="Persist operator notes from ingestion and make recommendation iteration numbers unique per task",
+        statements=(
+            """CREATE TABLE IF NOT EXISTS operator_note (
+                note_id TEXT PRIMARY KEY,
+                run_id TEXT,
+                artifact_id TEXT,
+                note TEXT NOT NULL,
+                tags_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )""",
+            # 去重历史重复迭代号（保留每个 task+iteration 最后写入的一条），
+            # 然后建立唯一约束，杜绝并发 MAX+1 竞态产生相同迭代号。
+            """DELETE FROM process_recommendation WHERE rowid NOT IN (
+                SELECT MAX(rowid) FROM process_recommendation
+                GROUP BY task_id, iteration_number
+            )""",
+            """CREATE UNIQUE INDEX IF NOT EXISTS uq_process_recommendation_task_iteration
+                ON process_recommendation(task_id, iteration_number)""",
         ),
     ),
 )

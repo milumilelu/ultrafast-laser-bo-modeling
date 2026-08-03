@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 from typing import Any
-import uuid
 
 from ultrafast_bo.application.governance import BOEligibilityService
 from ultrafast_bo.application.lifecycle import BOModelRegistry
 from ultrafast_bo.domain.search_space import CompiledSearchSpace
 from ultrafast_domain.process.recommendation import ProcessRecommendation
 from ultrafast_integrations.cam import GenericJsonCamAdapter
-from ultrafast_integrations.storage.process_recommendation_repository import ProcessRecommendationRepository
+from ultrafast_integrations.storage.process_recommendation_repository import (
+    ProcessRecommendationRepository,
+)
 
 
 class ProcessRecommendationService:
@@ -32,6 +34,12 @@ class ProcessRecommendationService:
         for name in optimized:
             fixed.pop(name, None)
         recipe = {**fixed, **optimized}
+        violations = _validate_against_search_space(recipe, space)
+        if violations:
+            raise ValueError(
+                "recommended parameters violate search space bounds: "
+                + "; ".join(violations)
+            )
         sources, units = dict(parameter_sources or {}), dict(parameter_units or {})
         metadata = {}
         for name, value in recipe.items():
@@ -44,9 +52,7 @@ class ProcessRecommendationService:
             }
         if space.get("feasibility_status") != "ready" or bo_result.get("status") == "blocked":
             status = "blocked"
-        elif not recipe or any(item["unit"] is None for item in metadata.values()):
-            status = "pending_review"
-        elif stage == "production_candidate":
+        elif not recipe or any(item["unit"] is None for item in metadata.values()) or stage == "production_candidate":
             status = "pending_review"
         else:
             status = "ready_for_cam" if stage in {"production_approved", "trial_cut"} else "ready_for_trial"
@@ -79,7 +85,15 @@ class ProcessRecommendationService:
         return self.repository.get(recommendation_id)
 
     def cam_parameters(self, recommendation_id: str) -> dict[str, Any]:
-        mapped = GenericJsonCamAdapter().map_parameters(self.get(recommendation_id))
+        recommendation = self.get(recommendation_id)
+        # CAM 导出前的服务端最终校验：推荐值必须仍在搜索空间允许范围内。
+        violations = _validate_recommendation_against_metadata(recommendation)
+        if violations:
+            raise ValueError(
+                "CAM export blocked: parameters violate stored search space bounds: "
+                + "; ".join(violations)
+            )
+        mapped = GenericJsonCamAdapter().map_parameters(recommendation)
         self.repository.save_cam_export(
             f"cam_export_{uuid.uuid4().hex}", recommendation_id, mapped, _now()
         )
@@ -146,3 +160,44 @@ class BOTrainingApprovalService:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _validate_against_search_space(
+    recipe: dict[str, Any], space: dict[str, Any]
+) -> list[str]:
+    """服务端最终校验：推荐值必须落在 search_space.variables 的范围内。"""
+    violations: list[str] = []
+    for name, value in recipe.items():
+        variable = (space.get("variables") or {}).get(name) or {}
+        if "lower" not in variable or "upper" not in variable:
+            continue
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            continue
+        lower, upper = float(variable["lower"]), float(variable["upper"])
+        if numeric < lower or numeric > upper:
+            violations.append(f"{name}={value} outside [{lower}, {upper}]")
+    return violations
+
+
+def _validate_recommendation_against_metadata(
+    recommendation: dict[str, Any],
+) -> list[str]:
+    """CAM 导出前按持久化的 parameter_metadata.allowed_range 复核。"""
+    violations: list[str] = []
+    metadata = recommendation.get("parameter_metadata") or {}
+    recipe = recommendation.get("complete_recipe") or {}
+    for name, value in recipe.items():
+        item = metadata.get(name) or {}
+        allowed = item.get("allowed_range")
+        if not allowed or len(allowed) != 2:
+            continue
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            continue
+        lower, upper = float(allowed[0]), float(allowed[1])
+        if numeric < lower or numeric > upper:
+            violations.append(f"{name}={value} outside [{lower}, {upper}]")
+    return violations

@@ -1,3 +1,6 @@
-from ultrafast_agent.process_recommendations.service import BOTrainingApprovalService, ProcessRecommendationService
+from ultrafast_agent.process_recommendations.service import (
+    BOTrainingApprovalService,
+    ProcessRecommendationService,
+)
 
-__all__ = ["ProcessRecommendationService", "BOTrainingApprovalService"]
+__all__ = ["BOTrainingApprovalService", "ProcessRecommendationService"]

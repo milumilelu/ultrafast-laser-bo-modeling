@@ -7,6 +7,8 @@ from typing import Any
 
 from ultrafast_memory.core.config import get_project_root, resolve_path
 from ultrafast_memory.core.file_type import detect_file_type
+from ultrafast_memory.core.ids import stable_id
+from ultrafast_memory.core.time_utils import utc_now_iso
 from ultrafast_memory.db.init_db import init_database
 from ultrafast_memory.db.session import get_connection
 from ultrafast_memory.ingestion.archive import archive_artifact
@@ -15,7 +17,6 @@ from ultrafast_memory.parsers.measurement_csv_parser import MeasurementCsvParser
 from ultrafast_memory.parsers.operator_note_parser import OperatorNoteParser
 from ultrafast_memory.parsers.recipe_json_parser import RecipeJsonParser
 from ultrafast_memory.parsers.simple_log_parser import SimpleLogParser
-
 
 PARSERS = {
     "json_recipe": RecipeJsonParser,
@@ -52,6 +53,19 @@ def _insert_parsed(conn: sqlite3.Connection, parsed: dict[str, Any], artifact_id
     for row in parsed.get("experience_candidates", []):
         row["source_artifact_ids"] = row.get("source_artifact_ids") or json.dumps([artifact_id])
         _upsert(conn, "experience_candidate", row)
+    for row in parsed.get("notes", []):
+        _upsert(
+            conn,
+            "operator_note",
+            {
+                "note_id": stable_id("note", row.get("run_id"), artifact_id, row.get("note")),
+                "run_id": row.get("run_id"),
+                "artifact_id": artifact_id,
+                "note": row.get("note") or "",
+                "tags_json": json.dumps(row.get("tags") or [], ensure_ascii=False),
+                "created_at": utc_now_iso(),
+            },
+        )
 
 
 def ingest_file(file_path: str | Path, conn: sqlite3.Connection | None = None, raw_dir: str | Path | None = None) -> dict[str, Any]:
@@ -60,10 +74,18 @@ def ingest_file(file_path: str | Path, conn: sqlite3.Connection | None = None, r
     raw_path = raw_dir or resolve_path("data/raw_artifacts", root)
     init_database()
     db = conn or get_connection()
+    artifact: dict[str, Any] = {}
     try:
         artifact, skipped = archive_artifact(file_path, db, raw_path)
         if skipped:
-            return {"imported": 0, "skipped": 1, "errors": []}
+            # 只有已成功解析的哈希才视为重复；失败/仅归档状态必须允许重试。
+            status = artifact.get("parse_status")
+            if status in ("parsed", "parsed_with_warnings"):
+                return {"imported": 0, "skipped": 1, "errors": []}
+            db.execute(
+                "UPDATE raw_artifact SET parse_status='archived', parser_name=NULL, parser_version=NULL, error_message=NULL WHERE artifact_id=?",
+                (artifact["artifact_id"],),
+            )
         file_type = detect_file_type(file_path)
         parser_cls = PARSERS.get(file_type)
         if not parser_cls:
@@ -84,8 +106,15 @@ def ingest_file(file_path: str | Path, conn: sqlite3.Connection | None = None, r
         )
         db.commit()
         return {"imported": 1, "skipped": 0, "errors": errors}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - 解析失败需持久化为 failed 并返回错误
         db.rollback()
+        if artifact.get("artifact_id"):
+            # 失败状态持久化：下次扫描可重试，而不是被当作成功重复跳过。
+            db.execute(
+                "UPDATE raw_artifact SET parse_status='failed', error_message=? WHERE artifact_id=?",
+                (str(exc)[:2000], artifact["artifact_id"]),
+            )
+            db.commit()
         return {"imported": 0, "skipped": 0, "errors": [str(exc)]}
     finally:
         if close_conn:

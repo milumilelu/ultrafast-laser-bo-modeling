@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime, timezone
 from typing import Any
-import uuid
 
 from ultrafast_domain.process.recommendation import ProcessRecommendation
 from ultrafast_memory.db.init_db import init_database
@@ -17,12 +17,16 @@ class ProcessRecommendationRepository:
         init_database()
 
     def next_iteration(self, task_id: str) -> int:
+        # BEGIN IMMEDIATE 立即获取写锁：并发事务串行化，MAX+1 不再竞态。
         with get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT COALESCE(MAX(iteration_number),0)+1 FROM process_recommendation WHERE task_id=?",
                 (task_id,),
             ).fetchone()
-        return int(row[0])
+            next_value = int(row[0])
+            conn.commit()
+        return next_value
 
     def save(self, value: ProcessRecommendation) -> None:
         with get_connection() as conn:
