@@ -237,6 +237,12 @@ class Topic2Repository:
     def update_experiment(
         self, experiment_id: str, changes: dict[str, Any]
     ) -> dict[str, Any] | None:
+        """更新实验并在同一事务内生成新的不可变数据集版本。
+
+        更新后数据集内容必然变化（除非内容恰好不变），因此
+        dataset_identity 基于内容哈希的版本号会自动递增，
+        模型清单永远不会把已变化的数据归因于旧哈希。
+        """
         allowed = {
             "depth_um",
             "roughness_um",
@@ -248,6 +254,18 @@ class Topic2Repository:
         updates = {key: value for key, value in changes.items() if key in allowed}
         if not updates:
             raise ValueError("no supported experiment fields supplied")
+        for key, value in updates.items():
+            if key in {"depth_um", "roughness_um"}:
+                if value is not None:
+                    try:
+                        float(value)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(f"{key} must be numeric") from exc
+            elif key == "roughness_type":
+                if value not in {None, "Sa", "Ra"}:
+                    raise ValueError("roughness_type must be 'Sa' or 'Ra'")
+            elif key == "valid_flag" and value not in (0, 1):
+                raise ValueError("valid_flag must be 0 or 1")
         assignments = ",".join(f"{key}=?" for key in updates)
         with self.connection() as db:
             db.execute(
@@ -257,7 +275,23 @@ class Topic2Repository:
             row = db.execute(
                 "SELECT * FROM experiments WHERE experiment_id=?", (experiment_id,)
             ).fetchone()
-            return dict(row) if row else None
+            if not row:
+                return None
+            merged = dict(row)
+            if merged["roughness_um"] is not None and merged["roughness_type"] is None:
+                raise ValueError("roughness_type is required when roughness_um is present")
+            complete_rows = [
+                dict(item)
+                for item in db.execute(
+                    "SELECT * FROM experiments ORDER BY experiment_id"
+                )
+            ]
+            version, digest = dataset_identity(complete_rows, None)
+            db.execute(
+                "INSERT OR IGNORE INTO datasets(dataset_version,dataset_hash,n_samples) VALUES(?,?,?)",
+                (version, digest, len(complete_rows)),
+            )
+            return {**merged, "dataset_version": version, "dataset_hash": digest}
 
     def materials(self) -> list[dict[str, Any]]:
         with self.connection() as db:

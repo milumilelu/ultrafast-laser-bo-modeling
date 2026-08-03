@@ -11,7 +11,6 @@ import pandas as pd
 
 from .schema import normalize_fill_pattern, normalize_process_type
 
-
 STANDARD_COLUMNS = [
     "record_id",
     "process_type",
@@ -112,14 +111,27 @@ def _infer_standard_column(raw_name: Any, index: int | None = None) -> str | Non
 
 
 def _unit_transform(raw_name: Any, standard: str, values: pd.Series) -> pd.Series:
-    """Convert matched columns to the requested standard units."""
+    """Convert matched columns to the requested standard units.
+
+    显式单位（字段名中的 ps/fs/um/mm 等）优先于数值启发式；
+    只有完全没有单位信息的字段才允许用中位数启发式推断。
+    """
     norm = normalize_column_name(raw_name)
     numeric = pd.to_numeric(values, errors="coerce")
     if standard == "pulse_width_ps":
-        if "fs" in norm or "飞秒" in norm or numeric.dropna().median() > 50:
+        if re.search(r"(?<![a-z])ps(?![a-z])", norm):
+            return numeric  # 显式 ps：绝不按中位数启发式换算
+        if "fs" in norm or "飞秒" in norm:
+            return numeric / 1000.0
+        if numeric.dropna().median() > 50:
+            # 仅无显式单位时使用启发式
             return numeric / 1000.0
     if standard == "hatch_spacing_um":
-        if "mm" in norm or numeric.dropna().median() < 0.1:
+        if "um" in norm:
+            return numeric  # 显式 um：保持原值
+        if "mm" in norm:
+            return numeric * 1000.0
+        if numeric.dropna().median() < 0.1:
             return numeric * 1000.0
     if standard in {"laser_power_W", "focus_offset_um", "layer_step_um"}:
         return numeric
@@ -143,9 +155,7 @@ def clean_material_table(
             if not normalize_column_name(col).startswith("unnamed"):
                 notes.append(f"ignored column: {col}")
             continue
-        if standard == "note":
-            mapped[standard] = df[col].astype("string")
-        elif standard == "fill_pattern":
+        if standard == "note" or standard == "fill_pattern":
             mapped[standard] = df[col].astype("string")
         elif standard not in mapped:
             mapped[standard] = _unit_transform(col, standard, df[col])
@@ -190,8 +200,8 @@ def clean_material_table(
         "source_file": metadata.get("source_file"),
         "sheet_name": metadata.get("sheet_name"),
         "encoding": metadata.get("encoding"),
-        "n_rows_raw": int(len(df)),
-        "n_columns_raw": int(len(raw_columns)),
+        "n_rows_raw": len(df),
+        "n_columns_raw": len(raw_columns),
         "raw_columns": raw_columns,
         "column_map": column_map,
         "ignored_columns": [str(c) for c in raw_columns if str(c) not in column_map],
@@ -231,7 +241,7 @@ def build_data_quality_report(unified: pd.DataFrame) -> pd.DataFrame:
         rows.append(
             {
                 "material": material,
-                "n_samples": int(len(group)),
+                "n_samples": len(group),
                 "valid_rows": int(group["valid_flag"].sum()),
                 "valid_depth_samples": int(group["depth_um"].notna().sum()),
                 "valid_roughness_samples": int(group["Sa_um"].notna().sum()),

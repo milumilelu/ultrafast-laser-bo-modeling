@@ -238,6 +238,14 @@ class Topic2Service:
             request.cv_folds if request.cv_folds is not None else self.settings.cv_folds
         )
         candidates = request.candidate_models or None
+        if candidates:
+            from packages.process_modeling.model_registry import ACCEPTANCE_MODELS
+
+            unsupported = set(candidates).difference(ACCEPTANCE_MODELS)
+            if unsupported:
+                raise ValueError(
+                    f"model policy contains unsupported candidates: {sorted(unsupported)}"
+                )
         selection = select_model(
             frame[list(CORE_PARAMETER_NAMES)],
             frame[request.scope.target].astype(float),
@@ -247,6 +255,9 @@ class Topic2Service:
             random_seed,
             uncertainty_required=False,
         )
+        # 先在内存中完成完整结果（含 RSM 基线比较），全部成功后才落盘，
+        # 避免失败路径残留模型文件与数据库记录。
+        comparison = comparison_report(selection)
         dataset = self.repository.latest_dataset() or {"dataset_version": "unknown"}
         model_version = (
             f"{MODEL_CODE_VERSION}-{canonical_hash(selection.metrics_by_model)[:10]}"
@@ -267,7 +278,6 @@ class Topic2Service:
                     "artifact_path": str(artifact_path),
                 }
             )
-        comparison = comparison_report(selection)
         run_id = new_run_id("train")
         configuration = {
             **request.model_dump(mode="json"),

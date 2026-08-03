@@ -197,4 +197,15 @@ class OptimizationRequest(StrictModel):
         missing = set(CORE_PARAMETER_NAMES).difference(self.machine_bounds)
         if missing:
             raise ValueError(f"missing machine bounds: {sorted(missing)}")
+        passes = self.machine_bounds.get("passes")
+        if passes is not None:
+            # passes 是整数参数：区间必须至少包含一个整数，否则采样会得到
+            # 全越界候选（运行期机器边界异常）。
+            import math
+
+            if math.ceil(passes.lower) > math.floor(passes.upper):
+                raise ValueError(
+                    "passes bounds must contain at least one integer "
+                    f"([{passes.lower}, {passes.upper}])"
+                )
         return self
