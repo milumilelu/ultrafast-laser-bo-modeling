@@ -22,10 +22,10 @@
 
 | 当前路径 | 状态 | 最终归属 | 处理 |
 |---|---|---|---|
-| `app/` | migration_pending | `ultrafast_app/` | PR-02 整体迁，旧路径留 shim |
-| `apps/api/` | migration_pending | `ultrafast_app/api/` | PR-02 迁，shim |
-| `demo/` | migration_pending | `ultrafast_app/demo/` | PR-02 迁 |
-| `doctor/` | migration_pending | `ultrafast_app/doctor/` | PR-02 迁 |
+| `app/` | 已删除（旧路径 shim 已移除） | `ultrafast_app/` | PR-02 迁，旧路径已删 |
+| `apps/api/` | 已删除（shim 已移除） | `ultrafast_app/api/` | PR-02 迁 |
+| `demo/` | 已删除（shim 已移除） | `ultrafast_app/demo/` | PR-02 迁 |
+| `doctor/` | 已删除（shim 已移除） | `ultrafast_app/doctor/` | PR-02 迁 |
 | `agent_runtime/` | migration_pending | `ultrafast_agent/runtime/` | PR-03 迁 |
 | `chat/` | migration_pending | `ultrafast_agent/chat/` | PR-03 迁 |
 | `rag/` | canonical（已迁） | `ultrafast_knowledge/rag/` | PR-04 完成 |
@@ -37,8 +37,8 @@
 | `equipment/` | migration_pending | domain 模型 + app/application 服务 | PR-06 迁出 |
 | `trial/` | migration_pending | domain/application | PR-06 迁出 |
 | `process_workflow/` | migration_pending | agent/application | PR-06 迁出 |
-| `process_recommendations/` | compatibility | `ultrafast_agent.process_recommendations`（已是 shim） | 保留 |
-| `documents/` | compatibility | `ultrafast_agent.documents`（已是 shim） | 保留 |
+| `process_recommendations/` | 已删除（shim 已移除） | `ultrafast_agent.process_recommendations` | 保留唯一实现 |
+| `documents/` | 已删除（shim 已移除） | `ultrafast_agent.documents` | 保留唯一实现 |
 | `process_memory/` | canonical | `ultrafast_memory/`（最终态） | 保留 |
 | `reports/` | migration_pending | `ultrafast_app/` 或独立 reporting | PR-06 迁出 |
 | `validation/` | migration_pending | domain/application | PR-06 迁出 |
@@ -48,7 +48,7 @@
 | `llm/` | migration_pending | `ultrafast_integrations/llm/` | PR-07 前可先行 |
 | `db/` | migration_pending | `ultrafast_integrations/persistence/` | **最后迁（PR-07）** |
 | `migrations/` | migration_pending | `ultrafast_integrations/persistence/migrations/` | **最后迁（PR-07）** |
-| `schemas/` | legacy | domain/API DTO | 消除重复 |
+| `schemas/` | 已删除（无引用的遗留 DTO） | domain/API DTO | 已删 |
 
 ## 其他已知重复（不阻塞重构，登记备查）
 
@@ -63,4 +63,5 @@
 2. legacy/compatibility 路径只允许 shim 转发，禁止新增逻辑；
 3. 迁移只搬 ownership，不改算法行为（结构重构与算法重构分离）；
 4. 每搬一个模块，同步更新本矩阵与 `.importlinter`（必要时解锁目标契约）。
+
 

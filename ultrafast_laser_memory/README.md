@@ -47,7 +47,7 @@ pip install -e .[dev]
 ## 初始化数据库
 
 ```powershell
-python -m ultrafast_memory.app.cli init-db
+python -m ultrafast_app.cli init-db
 ```
 
 默认数据库为 `data/ultrafast_memory.db`。
@@ -55,9 +55,9 @@ python -m ultrafast_memory.app.cli init-db
 ## 导入示例数据
 
 ```powershell
-python -m ultrafast_memory.app.cli scan examples
-python -m ultrafast_memory.app.cli list-artifacts
-python -m ultrafast_memory.app.cli list-runs
+python -m ultrafast_app.cli scan examples
+python -m ultrafast_app.cli list-artifacts
+python -m ultrafast_app.cli list-runs
 ```
 
 导入时会计算 SHA256，并把原始文件复制到 `data/raw_artifacts/YYYY-MM-DD/`。重复 SHA256 文件会跳过，原始文件不会被移动或修改。
@@ -65,8 +65,8 @@ python -m ultrafast_memory.app.cli list-runs
 ## 查看经验候选
 
 ```powershell
-python -m ultrafast_memory.app.cli list-candidates
-python -m ultrafast_memory.app.cli review-candidate <candidate_id> --action accept
+python -m ultrafast_app.cli list-candidates
+python -m ultrafast_app.cli review-candidate <candidate_id> --action accept
 ```
 
 接受候选不会自动写入 `validated_rule`。规则晋升必须由后续显式人工流程触发。
@@ -74,7 +74,7 @@ python -m ultrafast_memory.app.cli review-candidate <candidate_id> --action acce
 ## 导出 BO 数据
 
 ```powershell
-python -m ultrafast_memory.app.cli export-bo
+python -m ultrafast_app.cli export-bo
 ```
 
 输出文件：`data/exports/bo_training_samples.csv`。字段缺失时保持为空，不编造数据。异常中断、报警、关键参数缺失或无有效检测结果的 run 不会被标记为可训练样本。
@@ -100,7 +100,7 @@ POST /api/v1/process-recommendations/bo-candidates/{candidate_id}/approve
 ## FastAPI
 
 ```powershell
-python -m uvicorn ultrafast_memory.apps.api.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn ultrafast_app.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ### Governed runtime and CAM APIs
@@ -125,7 +125,7 @@ See `../docs/governed_runtime_bo_cam_migration.md` for migration, rollback, cont
 启动后端：
 
 ```powershell
-python -m uvicorn ultrafast_memory.apps.api.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn ultrafast_app.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Web 前端（Topic2 工作台）通过 `/agent-api` 代理或直连 8000 端口调用 `/chat`，无需本地 PowerShell 会话。
@@ -468,3 +468,4 @@ RAG 是检索层，不是正式规则库。`literature_chunk` 保存可追溯原
 5. 文献参数不得自动写入 `process_prior`、`validated_rule` 或 `bo_training_sample`；
 6. RAG 不得覆盖结构化设备边界，BO 仍以 active equipment profile 为硬约束；
 7. 原始 PDF 和既有 CSV/JSON 不删除、不覆盖，只在独立归档和数据库中生成派生数据。
+
