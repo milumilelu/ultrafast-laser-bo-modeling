@@ -17,7 +17,6 @@
 | 简化/完整/跳过试切 | implemented | 是 | 版本化 SQLite 表 | 不控制真实设备 |
 | KnowledgeUseGate 与单次聚合审核 | implemented | 是 | append-only 审计 | 单用户显式审核，不是多用户 RBAC |
 | Runtime/NDJSON/性能 waterfall | implemented | 是 | 单调公开事件 | 不公开 hidden reasoning |
-| PowerShell TUI | implemented | 是 | Normal/Research/Debug | 无 Web 管理后台 |
 | Demo Mode / Doctor / 任务报告 | implemented | 是 | 确定性离线 fixture | Demo 测量不是实际机床结果 |
 
 ## 唯一正式入口
@@ -26,14 +25,13 @@
 
 ```powershell
 ultrafast --help
-ultrafast tui
 ultrafast api
 ultrafast doctor
 ultrafast --demo
 ultrafast demo tgv --approve-review
 ```
 
-无子命令或使用旧 TUI 参数时继续委托原 PowerShell 启动器；根目录 `python main.py ...` 的旧 BO 命令保持兼容，但不是 `ultrafast` 的正式子命令。
+根目录 `python main.py ...` 的旧 BO 命令保持兼容，但不是 `ultrafast` 的正式子命令。
 
 ## 安装
 
@@ -118,7 +116,7 @@ See `../docs/governed_runtime_bo_cam_migration.md` for migration, rollback, cont
 
 ## 聊天功能
 
-`/chat` 是超快激光智能体的 Agent Orchestrator 入口，不是普通 LLM proxy。执行链为：PowerShell TUI -> `/chat` -> 非绑定能力提示 -> Main Agent 动态决策与 Tool 调用 -> session persistence -> audit trace。Skill 只作为 Main LLM 的可选提示，不规定固定工具顺序。
+`/chat` 是超快激光智能体的 Agent Orchestrator 入口，不是普通 LLM proxy。执行链为：Web 前端 / API -> `/chat` -> 非绑定能力提示 -> Main Agent 动态决策与 Tool 调用 -> session persistence -> audit trace。Skill 只作为 Main LLM 的可选提示，不规定固定工具顺序。
 
 启动后端：
 
@@ -126,19 +124,11 @@ See `../docs/governed_runtime_bo_cam_migration.md` for migration, rollback, cont
 python -m uvicorn ultrafast_memory.apps.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-进入 PowerShell 聊天：
+Web 前端（Topic2 工作台）通过 `/agent-api` 代理或直连 8000 端口调用 `/chat`，无需本地 PowerShell 会话。
 
-```powershell
-pwsh -ExecutionPolicy Bypass -File scripts/start_agent_tui.ps1
-```
+无 API Key 或 LLM 配置不完整时会使用 `MockLLMClient`，仅提供不生成工艺数值的确定性降级。其他 OpenAI-Compatible provider 保留在后端 adapter 中。
 
-默认启动流程已简化为 DeepSeek 专用向导：只选择 `Flash` 或 `Pro` 模型并输入 DeepSeek API Key。数据库初始化、示例扫描、BO CSV 导出、FastAPI 后端启动都会自动完成，随后直接进入聊天界面。
-
-无 API Key 或 LLM 配置不完整时会使用 `MockLLMClient`，仅提供不生成工艺数值的确定性降级。当前 TUI 默认固定供应商为 DeepSeek，只保留 `deepseek-v4-flash` 和 `deepseek-v4-pro` 两个模型选项。其他 OpenAI-Compatible provider 仍保留在后端 adapter 中，但默认启动器不再要求用户配置。
-
-重要：如果在 TUI 中配置了 API Key，必须从同一个 TUI 会话中启动 FastAPI，否则后端进程可能无法继承环境变量。API Key 不会出现在 `/chat`、`/chat/sessions` 或消息历史响应中。
-
-当前系统会真实调用本地 RAG、工具注册表和 BO application service；无有效且经验证的数据时返回 `insufficient_data`，不向 Planner 暴露规则冷启动数值。当前不提供 Web Chat 前端。
+当前系统会真实调用本地 RAG、工具注册表和 BO application service；无有效且经验证的数据时返回 `insufficient_data`，不向 Planner 暴露规则冷启动数值。
 
 API 示例：
 
@@ -167,17 +157,6 @@ curl -N -X POST http://127.0.0.1:8000/chat/stream_ndjson \
 ```
 
 返回 `application/x-ndjson`。所有事件带单调 `sequence`，公开阶段、状态、Skill/Tool 摘要、耗时、重试和缓存命中；`delta` 为模型输出增量。Normal/Research/Debug 只改变公开详情级别，不暴露隐藏 chain-of-thought。
-
-PowerShell TUI 聊天命令：
-
-- `/stream on`：启用 NDJSON 流式输出；
-- `/stream off`：关闭流式输出；
-- `/skill <skill_name>`：本轮手动指定 skill；
-- `/no_skill`：本轮禁用 skill 路由；
-- `/debug router on`、`/debug router off`：开关 router debug 状态；
-- `/state`：查看 session state；
-- `/reset`：清空 session state；
-- `/routes`：查看可用 skill。
 
 ## 知识冷启动与专家审核
 
@@ -232,7 +211,6 @@ curl -X POST http://127.0.0.1:8000/knowledge/review/tasks/<review_id>/action \
 - 内部证据不足且配置要求授权时，聊天会请求用户确认；
 - 用户输入“可以 / 同意 / 允许 / 执行冷启动 / yes / ok”后才会执行 mock bootstrap；
 - `/bootstrap status` 查看当前会话候选知识和审核状态；
-- `/review tasks` 和 `/review open <review_id>` 可在 PowerShell TUI 聊天模式查看审核任务；
 - 审核通过后，当前 chat session 的 `active_knowledge_bootstrap` 会感知已接收的 RAG 文档。
 
 后续接入真实 web search 时，应替换 `OpenAIWebSearchClient` stub，并继续保持 `web / LLM -> candidate -> expert review -> governed memory -> RAG / rules / BO` 的治理链路。
@@ -247,7 +225,7 @@ Working Context 允许部分信息、未知字段和自定义几何；具体 Too
 
 状态仅投影已发生事件，用于进度、审计和恢复，不裁剪 Agent 的工具集合。Skill 只提供提示和流程指导；所有前台安全 Tool 始终可发现。只有设备硬安全、明确 unsafe 状态和当前不可逆动作未获本次确认可以阻断。
 
-系统不展示模型原始隐藏推理链。返回和 TUI 展示的是可公开的 Agent 执行轨迹、任务状态、工具调用状态、证据检查结果和简要推理摘要，字段使用 `progress`、`thinking_status`、`workflow_state`、`execution_trace`、`audit_trace`。
+系统不展示模型原始隐藏推理链。返回和 Web 前端展示的是可公开的 Agent 执行轨迹、任务状态、工具调用状态、证据检查结果和简要推理摘要，字段使用 `progress`、`thinking_status`、`workflow_state`、`execution_trace`、`audit_trace`。
 
 非流式 `/chat` 会返回：
 
@@ -312,25 +290,6 @@ GET http://127.0.0.1:8000/chat/sessions/{session_id}/thinking-status
 GET http://127.0.0.1:8000/chat/sessions/{session_id}/agent-trace
 ```
 
-PowerShell TUI 会在普通聊天回复前显示：
-
-```text
-[任务进度] [########------------] 40% clarification_round_1
-[状态] 任务解析: 已识别材料 diamond、对象 CRL。
-```
-
-流式模式下，TUI 会实时识别 `progress`、`thinking_status`、`agent_trace` 和 `workflow_state` NDJSON 事件并打印同样的状态信息。
-
-TUI 支持三种显示模式：
-
-```text
-/mode normal
-/mode research
-/mode debug
-```
-
-`normal` 尽量只看最终回复，`research` 显示任务状态和工具调用摘要，`debug` 额外显示 skill、tool、stage、输入输出摘要。三种模式都不得展示 hidden chain-of-thought。
-
 ## 数据库表
 
 核心表包括：`raw_artifact`、`process_task`、`process_recipe`、`process_run`、`measurement_record`、`experiment_record`、`experience_candidate`、`validated_rule`、`bo_training_sample_candidate`、`approved_bo_training_sample`、`bo_training_sample`、`external_source_artifact`、`knowledge_candidate`、`knowledge_review_task`、`knowledge_review_action`、`rag_document`、`rag_index_job`、`workflow_progress`、`reasoning_status_trace`、`agent_trace_event`、`equipment_profile`、`laser_source_config`、`optical_setup_config`、`motion_system_config`、`process_capability_config`、`equipment_config_revision`。
@@ -356,23 +315,7 @@ GET http://127.0.0.1:8000/equipment/active
 GET http://127.0.0.1:8000/equipment/active/machine-bounds
 ```
 
-PowerShell TUI 菜单：
-
-```text
-[12] 配置设备参数
-[13] 查看当前设备配置
-[14] 切换当前设备配置
-[15] 修改当前设备参数
-```
-
 创建 active profile 后，`/chat` 的 `workflow_state` 会返回 `equipment_profile_used`、`machine_bounds` 和 `missing_equipment_fields`。已配置的功率、频率和扫描速度不会再次作为普通追问；如果缺少光斑直径等字段，只追问具体缺失字段。
-
-聊天 TUI 中可直接输入：
-
-```text
-/equipment show
-/equipment edit
-```
 
 BO 默认要求 active equipment profile。没有 active profile 时，系统阻塞 BO 参数推荐并提示先配置设备参数，或显式提供任务级 `machine_bounds_override`。任务级 override 必须给出原因，且不得超过设备物理边界。所有 BO 推荐都应记录 `equipment_profile_id`、`revision_id` 和实际使用的 `machine_bounds`。
 
@@ -396,7 +339,7 @@ BO 默认要求 active equipment profile。没有 active profile 时，系统阻
 
 ## 架构与回滚
 
-前台事实源已收敛为 `WorkingContext`、Tool Observation 和 canonical AgentEvent；NDJSON、TUI 和 Debug 只是同一事件的 Renderer。
+前台事实源已收敛为 `WorkingContext`、Tool Observation 和 canonical AgentEvent；NDJSON 和 Debug 只是同一事件的 Renderer。
 
 多轮试切与正式加工都由 Main Agent 编排，分别通过单一 `manage_trial` 和 `manage_process` Tool 执行。BO Eligibility 只控制训练数据准入，不控制当前任务是否继续；系统不连接或控制设备。
 
@@ -405,86 +348,6 @@ BO 默认要求 active equipment profile。没有 active profile 时，系统阻
 - 显式回滚：`../scripts/rollback_refactor.ps1 -ConfirmRollback`。
 - 离线演示回放：`../scripts/demo_replay.ps1`。
 - 架构、Skill、试切、审核和执行轨迹设计见仓库根目录 `docs/`。
-
-## PowerShell TUI 启动器
-
-一键完成本地配置并启动聊天：
-
-```powershell
-ultrafast
-```
-
-聊天提示符可直接粘贴本地加工需求文档路径，也可输入 `/file <路径>`。路径可带引号；当前支持 TXT、Markdown、JSON、YAML、CSV/TSV、日志、文本型 PDF 和 DOCX。系统提取正文后直接交给 Main LLM 解析，并在 Working Context 中保留文件路径、SHA256 和截断状态；不会要求用户重复文档中已经给出的加工事实。扫描版 PDF 需要先完成 OCR。
-
-只有缺少答案就无法合理继续的 Blocking Question 才使用 `ask_user`，并且只问必要的最少问题；一个问题完全合法。激光功率、频率、扫描速度等应由系统规划的工艺变量不会被转嫁给用户。Assumption、Reminder、Warning 和 Optional Preference 均进入最终方案，不伪装成追问。
-
-该脚本会：
-
-- 固定供应商为 DeepSeek；
-- 首次运行让用户选择 `Flash` 或 `Pro`；
-- 首次运行使用 `Read-Host -AsSecureString` 输入 API Key；
-- 保存不含明文 key 的 LLM 配置，并用 Windows DPAPI 加密保存 API Key；
-- 后续启动自动复用已有配置，不再重复选择模型或输入 API Key；
-- 自动检查数据库 schema；
-- 示例数据和 BO CSV 已存在时自动跳过扫描和导出；
-- 自动后台启动 FastAPI；
-- 首次未配置 active 设备参数时提示是否进入设备向导；
-- 自动进入聊天界面。
-
-如果尚未安装命令，先执行：
-
-```powershell
-python -m pip install -e .
-```
-
-强制重新选择模型或更新 API Key：
-
-```powershell
-ultrafast --reconfigure
-```
-
-强制重新扫描示例数据和导出 BO CSV：
-
-```powershell
-ultrafast --force-initialize
-```
-
-兼容旧启动方式仍可用：
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File scripts/start_agent_tui.ps1
-```
-
-跳过 DeepSeek API Key 配置并使用 MockLLM：
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File scripts/start_agent_tui.ps1 -SkipLlmConfig
-```
-
-本次会话不保存 LLM 配置：
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File scripts/start_agent_tui.ps1 -NoSave
-```
-
-打开兼容旧功能的手动菜单：
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File scripts/start_agent_tui.ps1 -ShowMenu
-```
-
-默认模型列表只是启动器默认值，实际可用模型以用户 API 服务商账户权限为准。DeepSeek API Base URL 自动使用 `https://api.deepseek.com`。
-
-API Key 使用 `Read-Host -AsSecureString` 输入，不明文回显。`configs/llm.local.json` 只保存 provider/model/API base/key env 名，不保存明文 key。API Key 会保存到 `configs/secrets/*.dpapi`，由 Windows DPAPI 加密，仅当前 Windows 用户可解密；该目录已加入 `.gitignore`。
-
-查看配置可在 TUI 菜单选择“查看配置”，或启动 FastAPI 后访问：
-
-```http
-GET http://127.0.0.1:8000/llm/config
-POST http://127.0.0.1:8000/llm/test
-```
-
-接口不会返回真实 API Key，`/llm/test` 只检查配置完整性，不执行外部调用。
 
 ## RAG 文献知识库
 
@@ -530,7 +393,7 @@ rag:
 ```
 
 凭据只从环境变量读取。真实 embedding 不可用时索引明确标记为 `degraded`，仅保留
-可搜索的词法索引，不会静默切换到 mock。TUI 启动时和 `GET /doctor` 都会显示实际
+可搜索的词法索引，不会静默切换到 mock。`GET /doctor` 会显示实际
 provider、model、向量条目数及 lexical-only 条目数。补齐本地模型权重或远端凭据后，
 执行 `ultrafast rag index --name literature_default --force` 将 lexical-only 条目重建为
 向量条目；普通增量索引只处理新增或内容变化的 chunk。

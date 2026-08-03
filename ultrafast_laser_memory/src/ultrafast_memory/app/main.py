@@ -4,21 +4,19 @@ import argparse
 import json
 import sys
 
-from ultrafast_memory.app import launcher
 from ultrafast_memory.demo.service import DemoService
 from ultrafast_memory.doctor.service import DoctorService
 
 
-COMMANDS = {"tui", "api", "doctor", "demo"}
+COMMANDS = {"api", "doctor", "demo"}
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ultrafast",
-        description="Formal entry for the ultrafast-laser Main Agent, demo, and diagnostics.",
+        description="Formal entry for the ultrafast-laser Main Agent API, demo, and diagnostics.",
     )
     subparsers = parser.add_subparsers(dest="command")
-    subparsers.add_parser("tui", help="Start the PowerShell TUI")
     api = subparsers.add_parser("api", help="Start the FastAPI server")
     api.add_argument("--host", default="127.0.0.1")
     api.add_argument("--port", type=int, default=8000)
@@ -39,14 +37,10 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "--demo":
         args = ["demo", *args[1:]]
-    if args in (["--help"], ["-h"]):
+    if args in (["--help"], ["-h"]) or not args or args[0] not in COMMANDS:
         _parser().print_help()
         return 0
-    if not args or args[0] not in COMMANDS:
-        return launcher.main(args)
     parsed = _parser().parse_args(args)
-    if parsed.command == "tui":
-        return launcher.main([])
     if parsed.command == "api":
         import uvicorn
 
