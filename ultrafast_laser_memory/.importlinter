@@ -1,0 +1,134 @@
+# =====================================================================
+# Architecture Boundary Refactor v1 — PR-01 依赖契约
+# 本文件按 INI 解析（import-linter 的 .importlinter / setup.cfg 格式）：
+#     [importlinter:contract:<id>] 为契约段，多行值（缩进续行）按行拆分。
+# 运行方式（PYTHONPATH=src；Windows 上建议 PYTHONUTF8=1 避免 GBK）：
+#     lint-imports
+# 规则分两档：
+#   enforced   : 当前树已经满足，CI 强制
+#   migration  : 目标状态，重构推进过程中逐条启用
+# 新增代码不得违反 enforced 规则；违反即 CI 失败。
+# =====================================================================
+
+[importlinter]
+include_external_packages = true
+root_packages =
+    ultrafast_agent
+    ultrafast_bo
+    ultrafast_domain
+    ultrafast_e2p
+    ultrafast_integrations
+    ultrafast_memory
+    ultrafast_shared
+
+[importlinter:contract:domain-leaf]
+name = Domain must not depend on other project packages
+type = forbidden
+source_modules =
+    ultrafast_domain
+forbidden_modules =
+    ultrafast_agent
+    ultrafast_bo
+    ultrafast_e2p
+    ultrafast_integrations
+    ultrafast_memory
+    ultrafast_shared
+
+[importlinter:contract:e2p-leaf]
+name = E2P must not depend on other project packages
+type = forbidden
+source_modules =
+    ultrafast_e2p
+forbidden_modules =
+    ultrafast_agent
+    ultrafast_bo
+    ultrafast_domain
+    ultrafast_integrations
+    ultrafast_knowledge
+    ultrafast_memory
+    ultrafast_shared
+
+[importlinter:contract:shared-leaf]
+name = Shared must not depend on other project packages
+type = forbidden
+source_modules =
+    ultrafast_shared
+forbidden_modules =
+    ultrafast_agent
+    ultrafast_bo
+    ultrafast_domain
+    ultrafast_e2p
+    ultrafast_integrations
+    ultrafast_knowledge
+    ultrafast_memory
+
+[importlinter:contract:bo-not-on-orchestration]
+name = BO must not depend on Agent/Memory/Knowledge/App
+type = forbidden
+source_modules =
+    ultrafast_bo
+forbidden_modules =
+    ultrafast_agent
+    ultrafast_knowledge
+    ultrafast_memory
+    ultrafast_app
+
+[importlinter:contract:agent-not-on-infra-core]
+name = Agent must not depend on Memory/E2P/App/Knowledge
+type = forbidden
+source_modules =
+    ultrafast_agent
+forbidden_modules =
+    ultrafast_app
+    ultrafast_e2p
+    ultrafast_knowledge
+    ultrafast_memory
+# migration_pending: integrations.storage 仍引用 memory.db（PR-07 persistence
+# convergence 后删除）；该边是传递路径的唯一来源。
+ignore_imports =
+    ultrafast_integrations.storage.* -> ultrafast_memory.db.*
+
+# --- migration: 目标契约（暂不启用，逐条解锁） --------------------------
+# [importlinter:contract:memory-not-on-e2p]
+# name = Memory must not depend on E2P (target; 当前 memory->bo->e2p 传递可达，
+#        待 PR-06 memory 不再 import bo 后启用)
+# type = forbidden
+# source_modules =
+#     ultrafast_memory
+# forbidden_modules =
+#     ultrafast_e2p
+
+# [importlinter:contract:memory-not-on-agent]
+# name = Memory must not depend on Agent (target)
+# type = forbidden
+# source_modules =
+#     ultrafast_memory
+# forbidden_modules =
+#     ultrafast_agent
+
+# [importlinter:contract:memory-not-on-knowledge]
+# name = Memory must not depend on Knowledge (target)
+# type = forbidden
+# source_modules =
+#     ultrafast_memory
+# forbidden_modules =
+#     ultrafast_knowledge
+
+# [importlinter:contract:knowledge-not-on-agent-app]
+# name = Knowledge must not depend on Agent/App (target)
+# type = forbidden
+# source_modules =
+#     ultrafast_knowledge
+# forbidden_modules =
+#     ultrafast_agent
+#     ultrafast_app
+
+# [importlinter:contract:integrations-not-on-apps]
+# name = Integrations must not depend on Agent/Memory (target)
+# type = forbidden
+# source_modules =
+#     ultrafast_integrations
+# forbidden_modules =
+#     ultrafast_agent
+#     ultrafast_knowledge
+#     ultrafast_memory
