@@ -146,6 +146,18 @@ Chinese fill-pattern labels map to internal enums:
 - 无填充/单线切割 -> `none`
 - 自定义 -> `custom`
 
+## Human-Agent-Scientific Workflow Web Frontend
+
+Web 工作台位于 `apps/topic2_frontend/`（React + TypeScript + Vite），对接 Topic2 Backend 与 Ultrafast Laser Agent，包含：Task Context（版本化）、参数辨识、工艺建模（E2P Model Policy + 模型比较 + 人工覆盖）、工艺优化（Vanilla / E2P）、工艺数据库、运行记录与全站 Agent 侧边栏（降级模式）。详见 `apps/topic2_frontend/README.md`。
+
+```bash
+cd apps/topic2_frontend
+npm install
+npm run dev        # 开发模式（5173，代理 8002/8000）
+npm run build      # 生产构建，产物由 Backend 托管于 http://127.0.0.1:8002/
+npm test           # 单元 + 组件测试
+```
+
 ## Model Status
 
 `model_status` is returned in every recommendation:

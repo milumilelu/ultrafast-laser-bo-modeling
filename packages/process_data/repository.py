@@ -345,6 +345,16 @@ class Topic2Repository:
             item["payload"] = json.loads(item.pop("payload_json"))
             return item
 
+    def list_runs(self, run_type: str | None = None) -> list[dict[str, Any]]:
+        query = "SELECT run_id, task_id, run_type, created_at FROM runs"
+        values: list[str] = []
+        if run_type is not None:
+            query += " WHERE run_type=?"
+            values.append(run_type)
+        query += " ORDER BY created_at DESC, run_id DESC"
+        with self.connection() as db:
+            return [dict(row) for row in db.execute(query, values)]
+
     def save_recommendation(
         self,
         recommendation_id: str,

@@ -29,3 +29,8 @@ configs/local.yaml
 configs/llm.local.json
 configs/secrets/
 *.key
+
+# Frontend build output and dependencies
+apps/topic2_frontend/node_modules/
+apps/topic2_frontend/dist/
+apps/topic2_frontend/*.tsbuildinfo

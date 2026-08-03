@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from apps.topic2_backend.service import Topic2Service
 from apps.topic2_backend.settings import Settings
@@ -17,6 +22,13 @@ from packages.process_contracts.schemas import (
     OptimizationRequest,
     ParameterIdentificationRequest,
 )
+
+FRONTEND_DIST = Path(__file__).resolve().parents[3] / "apps" / "topic2_frontend" / "dist"
+
+# Optional same-origin proxy to the Ultrafast Laser Agent. The Agent remains an
+# enhancement layer: when it is down or the proxy is disabled, only the Agent
+# panel degrades and every Topic2 science flow keeps working.
+AGENT_PROXY_TARGET = os.getenv("TOPIC2_AGENT_PROXY_TARGET", "http://127.0.0.1:8000").strip()
 
 
 def _not_found(kind: str, identifier: str) -> HTTPException:
@@ -31,6 +43,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     service = Topic2Service(settings)
     app.state.topic2_service = service
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     @app.exception_handler(ValueError)
     async def value_error_handler(_: Request, exc: ValueError):
@@ -147,5 +166,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/v1/database/statistics")
     def statistics():
         return service.repository.statistics()
+
+    @app.get("/api/v1/runs")
+    def runs(run_type: str | None = None):
+        return {"items": service.repository.list_runs(run_type=run_type)}
+
+    @app.get("/api/v1/runs/{run_id}")
+    def run(run_id: str):
+        result = service.repository.run(run_id)
+        if result is None:
+            raise _not_found("run", run_id)
+        return result
+
+    @app.api_route(
+        "/agent-api/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        name="agent_proxy",
+    )
+    async def agent_proxy(path: str, request: Request):
+        """Same-origin proxy to the Agent service; the Agent is never required."""
+        if not AGENT_PROXY_TARGET:
+            raise HTTPException(status_code=503, detail="agent proxy is disabled")
+        url = f"{AGENT_PROXY_TARGET.rstrip('/')}/{path}"
+        body = await request.body()
+        headers = {
+            key: value
+            for key, value in request.headers.items()
+            if key.lower() not in {"host", "content-length", "connection"}
+        }
+        try:
+            async with httpx.AsyncClient(timeout=240.0) as client:
+                upstream = await client.request(
+                    request.method, url, headers=headers, content=body
+                )
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"agent service unreachable: {exc}",
+            ) from exc
+        return Response(
+            content=upstream.content,
+            status_code=upstream.status_code,
+            media_type=upstream.headers.get("content-type", "application/json"),
+        )
+
+    if FRONTEND_DIST.is_dir() and (FRONTEND_DIST / "index.html").exists():
+        app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
 
     return app
