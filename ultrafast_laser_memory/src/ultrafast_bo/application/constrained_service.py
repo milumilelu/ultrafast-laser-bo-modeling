@@ -62,7 +62,9 @@ class ConstrainedBORecommendationService:
         }
         formal_task = {
             **task_spec,
-            "acquisition_version": task_spec.get("acquisition_version", "noisy_ei_feasibility-1.0"),
+            "acquisition_version": task_spec.get(
+                "acquisition_version", "ucb-1.0"
+            ),
         }
         bo_result = self.bo.recommend(
             formal_task,

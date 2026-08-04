@@ -75,6 +75,7 @@ class BORecommendationService:
         engine_result = self.engine.recommend(
             {**task_spec, "_governed_model_status": readiness.model_status},
             scoped, machine_context, approved_priors, prior_spec=prior_spec,
+            model_policy=task_spec.get("model_policy"),
         )
         bo_run_id = f"bo_run_{uuid.uuid4().hex}"
         model_version = task_spec.get("model_version") or (

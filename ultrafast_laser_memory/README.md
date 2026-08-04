@@ -323,6 +323,14 @@ GET http://127.0.0.1:8000/equipment/active/machine-bounds
 
 BO 默认要求 active equipment profile。没有 active profile 时，系统阻塞 BO 参数推荐并提示先配置设备参数，或显式提供任务级 `machine_bounds_override`。任务级 override 必须给出原因，且不得超过设备物理边界。所有 BO 推荐都应记录 `equipment_profile_id`、`revision_id` 和实际使用的 `machine_bounds`。
 
+## 模型状态阈值说明
+
+`rule_based_cold_start / hybrid_rule_bo / data_driven_bo` 的 10/30 样本阈值与底层
+surrogate 的 5 条下限都是**工程启发式（engineering heuristic）**，不是统计校准的
+就绪度标准；正式 readiness 应基于 `DataProfile`（n_unique_designs / coverage /
+noise 等）逐步替代。E2P prior 的数据衰减同样按独立参数组合数（n_unique_designs）
+而非行数计算。
+
 ## 自学习机制边界
 
 实际参数与测量先进入可追溯的 `experiment_record`；满足完整性、质量、验证、设备边界和任务链路要求的数据只生成 `bo_training_sample_candidate`，经具名人工批准后才进入 BO 数据集。操作员备注和缺陷生成 `knowledge_candidate` 与审核任务；审核可将其接收入 RAG 背景，但不会自动获得参数推荐、BO 或正式规则权限。
@@ -468,4 +476,5 @@ RAG 是检索层，不是正式规则库。`literature_chunk` 保存可追溯原
 5. 文献参数不得自动写入 `process_prior`、`validated_rule` 或 `bo_training_sample`；
 6. RAG 不得覆盖结构化设备边界，BO 仍以 active equipment profile 为硬约束；
 7. 原始 PDF 和既有 CSV/JSON 不删除、不覆盖，只在独立归档和数据库中生成派生数据。
+
 

@@ -71,6 +71,15 @@ class DatasetValidationService:
 
 
 class BOStatusService:
+    """运行模式判定。
+
+    阈值（≤9 cold / 10–29 hybrid / ≥30 data-driven）是工程启发式
+    （engineering heuristic），不是统计校准的就绪度标准；正式 readiness
+    应基于 DataProfile（n_unique_designs / coverage / noise 等）逐步替代。
+    """
+
+    THRESHOLD_POLICY = "engineering_heuristic_v1"
+
     def __init__(self, cold_start_max_samples: int = 9, hybrid_max_samples: int = 29):
         self.cold_start_max_samples = cold_start_max_samples
         self.hybrid_max_samples = hybrid_max_samples
@@ -89,6 +98,7 @@ class BOStatusService:
             "model_status": status.value,
             "valid_sample_count": validation["valid_count"],
             "rejected_sample_count": len(validation["rejected"]),
+            "threshold_policy": self.THRESHOLD_POLICY,
         }
 
 
@@ -171,6 +181,8 @@ class OfflineModelingService:
             for idx, name in enumerate(feature_names)
         }
         predicted_raw = float(mean[selected_index] * sign)
+        hybrid_used = model_status == BOModelStatus.HYBRID_RULE_BO
+        prior_used = bool(search_prior.get("range_preferences"))
         result = {
             "parameters": selected,
             "target_metric": target,
@@ -180,8 +192,18 @@ class OfflineModelingService:
             "feature_names": feature_names,
             "model_rows": len(model_rows),
             "model": "GaussianProcessRegressor(Matern)",
+            # 真实执行的 acquisition 溯源：执行什么就记录什么。
+            "acquisition_info": {
+                "family": "UCB",
+                "implementation": "sklearn_gp_discrete_candidates",
+                "version": "1.0",
+                "parameters": {"beta": beta},
+                "hybrid_center_penalty": hybrid_used,
+                "prior_guidance": "e2p_soft_prior_v1" if prior_used else None,
+                "acquisition_type": "hybrid_ucb" if hybrid_used else "ucb",
+            },
         }
-        if search_prior.get("range_preferences"):
+        if prior_used:
             result["prior_spec"] = search_prior
             result["search_prior_applied"] = True
         return result
@@ -248,8 +270,40 @@ class _BOCoreEngine:
         machine_context: dict[str, Any],
         approved_priors: Iterable[dict[str, Any]] | None = None,
         prior_spec: dict[str, Any] | None = None,
+        model_policy: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         prior_items = list(approved_priors or [])
+        # BO surrogate 选择：不确定性要求由 E2P ModelPolicy 提出；
+        # 当前唯一满足 uncertainty_required 的模型是 GPR（ModelRegistry.supports_uncertainty）。
+        surrogate_choice = None
+        if model_policy:
+            candidates = model_policy.get("candidate_models") or []
+            requirements = model_policy.get("requirements") or {}
+            if requirements.get("uncertainty_required") and "GPR" not in candidates:
+                return BORecommendation(
+                    model_status=BOModelStatus.BLOCKED.value,
+                    sample_count=0,
+                    recommended_parameters={},
+                    prediction={},
+                    acquisition={"type": None, "score": None},
+                    bo_invoked=False,
+                    machine_bounds_revision=machine_context.get("revision_id"),
+                    warnings=[
+                        "E2P ModelPolicy excludes the only uncertainty-capable surrogate (GPR)"
+                    ],
+                    audit_trace=[
+                        {
+                            "step": "model_policy_surrogate_gate",
+                            "status": "blocked",
+                            "candidate_models": candidates,
+                        }
+                    ],
+                ).to_dict()
+            surrogate_choice = {
+                "model": "GPR",
+                "basis": "uncertainty_required_by_model_policy",
+                "model_policy_version": model_policy.get("model_policy_version"),
+            }
         knowledge_gate = task_spec.get("knowledge_gate_decision") or {}
         gate_approval_ids = []
         reused_approval = knowledge_gate.get("reused_approval") or {}
@@ -372,6 +426,7 @@ class _BOCoreEngine:
             acquisition={
                 "type": "hybrid_ucb" if model_status == BOModelStatus.HYBRID_RULE_BO else "ucb",
                 "score": model["acquisition_score"],
+                **model.get("acquisition_info", {}),
             },
             bo_invoked=True,
             machine_bounds_revision=machine_context.get("revision_id"),
@@ -384,6 +439,7 @@ class _BOCoreEngine:
                     "status": "success",
                     "model": model["model"],
                     "rows": model["model_rows"],
+                    "policy_choice": surrogate_choice,
                 },
             ],
         ).to_dict()

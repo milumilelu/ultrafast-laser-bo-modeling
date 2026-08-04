@@ -71,14 +71,19 @@ def compile_from_approved_priors(
                 }
             )
             continue
+        # approval ≠ strength：审批只是权限门（permission），
+        # 转移强度（epistemic confidence）必须独立提供；
+        # 未提供时使用中性 medium（0.5），绝不默认 strong。
+        strength = prior.get("transfer_strength") or "medium"
+        weight = {"strong": 1.0, "medium": 0.5, "weak": 0.25}.get(strength, 0.5)
         preferences.append(
             {
                 "claim_id": str(approval_id),
                 "parameter": parameter,
                 "lower": float(intersection[0]),
                 "upper": float(intersection[1]),
-                "strength": "strong",
-                "fixed_weight": 1.0,
+                "strength": strength,
+                "fixed_weight": weight,
                 "semantic_role": "approved_prior",
             }
         )
