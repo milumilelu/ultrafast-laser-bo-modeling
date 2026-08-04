@@ -9,7 +9,11 @@ import type { DataGates } from './scope'
 import { useScienceStore } from '../stores/science'
 import { useTaskContextStore } from '../stores/taskContext'
 
-export function useScopeExperiments(): { gates: DataGates | null; loading: boolean } {
+export function useScopeExperiments(): {
+  gates: DataGates | null
+  loading: boolean
+  experiments: ReturnType<typeof useScienceStore.getState>['experiments']
+} {
   const context = useTaskContextStore((state) => state.context)
   const setExperiments = useScienceStore((state) => state.setExperiments)
   const experiments = useScienceStore((state) => state.experiments)
@@ -59,5 +63,5 @@ export function useScopeExperiments(): { gates: DataGates | null; loading: boole
     return scopeDataGates(valid.length, designs, optimizationSamples)
   }, [experiments, context.objective])
 
-  return { gates: gates(), loading }
+  return { gates: gates(), loading, experiments }
 }

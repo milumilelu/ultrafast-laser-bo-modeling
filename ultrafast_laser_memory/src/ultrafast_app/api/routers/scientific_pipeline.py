@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ultrafast_knowledge.corpus.builder import ScientificCorpusBuilder
 from ultrafast_knowledge.corpus.schemas import EvidenceCorpusPack, RetrievalIntent
@@ -31,6 +31,15 @@ class AnalyzeRequest(BaseModel):
 
 class ValidateRequest(BaseModel):
     knowledge_pack: dict[str, Any]
+
+
+class IdentificationV2Request(BaseModel):
+    """参数辨识 V2：三模式（raw/physics/hybrid）+ 设备光学属性（可选）。"""
+
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    target: str
+    mode: str = "raw"
+    device_properties: dict[str, Any] = Field(default_factory=dict)
 
 
 @router.post("/scientific-retrieval/build-corpus")
@@ -88,8 +97,12 @@ def analyze_corpus(request: AnalyzeRequest) -> dict[str, Any]:
 
 @router.post("/scientific-analysis/validate")
 def validate_knowledge(request: ValidateRequest) -> dict[str, Any]:
-    from ultrafast_app.services.scientific_pipeline import ScientificAnalysisService
     from ultrafast_knowledge.scientific.schemas import ScientificKnowledgePack
+    from ultrafast_knowledge.scientific.validator import (
+        DeterministicScientificValidator,
+        default_source_checker,
+    )
+    from ultrafast_memory.db.session import get_connection
 
     try:
         pack = ScientificKnowledgePack.model_validate(request.knowledge_pack)
@@ -97,6 +110,96 @@ def validate_knowledge(request: ValidateRequest) -> dict[str, Any]:
         raise HTTPException(
             400, detail={"code": "invalid_knowledge_pack", "message": str(exc)}
         ) from exc
-    service = ScientificAnalysisService(client=None)
-    result = service.validate(pack)
+    validator = DeterministicScientificValidator(
+        source_checker=default_source_checker(get_connection)
+    )
+    result = validator.validate(pack)
     return result.model_dump(mode="json")
+
+
+@router.post("/scientific/identification-v2")
+def run_identification_v2(request: IdentificationV2Request) -> dict[str, Any]:
+    """参数辨识 V2（文档 §32-33）：raw / physics / hybrid 三模式 + 双排名输出。
+
+    physics/hybrid 模式由 PhysicsFeatureBuilder 先构建物理特征（缺设备光学
+    属性时对应特征 unavailable 并说明原因，不静默假设）。
+    """
+    import pandas as pd
+
+    from ultrafast_knowledge.identification.service import identify_v2
+    from ultrafast_physics.feature_builder import PhysicsFeatureBuilder
+
+    if request.mode not in {"raw", "physics", "hybrid"}:
+        raise HTTPException(
+            400, detail={"code": "invalid_mode", "message": "mode must be raw|physics|hybrid"}
+        )
+    if not request.rows or not request.target:
+        raise HTTPException(
+            400, detail={"code": "invalid_request", "message": "rows and target are required"}
+        )
+    frame = pd.DataFrame(request.rows)
+    if "parameter_combination_id" not in frame.columns:
+        frame["parameter_combination_id"] = [
+            f"row-{index}" for index in range(len(frame))
+        ]
+    device_properties = {
+        name: (float(value["value"]), str(value["unit"]))
+        for name, value in request.device_properties.items()
+        if isinstance(value, dict) and "value" in value
+    }
+    built = None
+    if request.mode in {"physics", "hybrid"}:
+        built = PhysicsFeatureBuilder().build(request.rows, device_properties)
+    feature_columns = {
+        "controllable": [
+            name for name in (
+                "laser_power_W", "frequency_kHz", "pulse_width_fs",
+                "scan_speed_mm_s", "hatch_spacing_um", "passes",
+            )
+            if name in frame.columns
+        ],
+        "mechanism": built.available_features if built else [],
+    }
+    if request.mode in {"physics", "hybrid"} and built is not None:
+        for name in built.available_features:
+            frame[name] = [row.get(name) for row in built.rows]
+    feature_build_report = None
+    if built is not None:
+        feature_build_report = {
+            "available_features": built.available_features,
+            "unavailable_features": built.unavailable_features,
+            "missing_device_properties": built.missing_device_properties,
+        }
+    # 缺设备光学属性时物理特征不可用：如实返回空排名 + 可用性报告（不 400）
+    if request.mode in {"physics", "hybrid"} and not feature_columns["mechanism"]:
+        result: dict[str, Any] = {
+            "mode": request.mode,
+            "target": request.target,
+            "feature_count": 0,
+            "n_samples": 0,
+            "n_unique_designs": 0,
+            "cv_strategy": "GroupKFold",
+            "controllable_ranking": [],
+            "mechanism_ranking": [],
+            "mechanism_group_importance": {},
+            "claim_boundary": (
+                "物理特征不可用：缺少设备/材料属性（如 spot_radius_um 必须与 "
+                "spot_definition 成对提供）。补全属性后重试。"
+            ),
+        }
+        if feature_build_report is not None:
+            result["feature_build"] = feature_build_report
+        return result
+    try:
+        result = identify_v2(
+            frame,
+            request.target,
+            frame["parameter_combination_id"],
+            mode=request.mode,
+            feature_columns=feature_columns,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, detail={"code": "identification_failed", "message": str(exc)}) from exc
+    if feature_build_report is not None:
+        result["feature_build"] = feature_build_report
+    return result

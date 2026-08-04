@@ -121,3 +121,67 @@ def test_validate_api_endpoint_rejects_bad_candidate() -> None:
     data = response.json()
     assert data["rejected_candidates"] == ["KC-BAD-API"]
     assert any(issue["code"] == "missing_source" for issue in data["issues"])
+
+
+def test_identification_v2_raw_mode_returns_dual_ranking() -> None:
+    from fastapi.testclient import TestClient
+
+    from ultrafast_app.api.main import create_app
+
+    client = TestClient(create_app())
+    rows = []
+    for index in range(30):
+        rows.append(
+            {
+                "laser_power_W": 5.0 + index,
+                "frequency_kHz": 100.0 + index,
+                "scan_speed_mm_s": 100.0 + index,
+                "hatch_spacing_um": 50.0,
+                "passes": 2,
+                "pulse_width_fs": 500.0,
+                "depth_um": 20.0 + 0.2 * index,
+                "parameter_combination_id": f"d{index % 20}",
+            }
+        )
+    response = client.post(
+        "/api/v1/scientific/identification-v2",
+        json={"rows": rows, "target": "depth_um", "mode": "raw"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["mode"] == "raw"
+    assert data["cv_strategy"] == "GroupKFold"
+    assert data["controllable_ranking"]
+    assert "feature_build" not in data
+
+
+def test_identification_v2_physics_mode_reports_missing_spot_radius() -> None:
+    """文档 §29/§30：缺 spot radius → 物理特征 unavailable 且原因可解释。"""
+    from fastapi.testclient import TestClient
+
+    from ultrafast_app.api.main import create_app
+
+    client = TestClient(create_app())
+    rows = []
+    for index in range(30):
+        rows.append(
+            {
+                "laser_power_W": 5.0 + index,
+                "frequency_kHz": 100.0 + index,
+                "scan_speed_mm_s": 100.0 + index,
+                "hatch_spacing_um": 50.0,
+                "passes": 2,
+                "pulse_width_fs": 500.0,
+                "depth_um": 20.0 + 0.2 * index,
+                "parameter_combination_id": f"d{index % 20}",
+            }
+        )
+    response = client.post(
+        "/api/v1/scientific/identification-v2",
+        json={"rows": rows, "target": "depth_um", "mode": "physics", "device_properties": {}},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["feature_build"]["missing_device_properties"] == ["spot_radius_um"]
+    assert "peak_fluence" in data["feature_build"]["unavailable_features"]
+    assert data["mechanism_ranking"] == []

@@ -3,7 +3,6 @@
 
 import { useCallback, useEffect } from 'react'
 
-import type { Evidence } from '../api/types'
 import { agentApi } from '../api/agent'
 import { topic2Api } from '../api/topic2'
 import { ErrorBanner, EmptyState } from '../components/Banners'
@@ -13,6 +12,7 @@ import { ModelComparisonTable } from '../components/ModelComparisonTable'
 import { ScientificEvidencePanel } from '../components/ScientificEvidencePanel'
 import { StatusBadge } from '../components/StatusBadge'
 import { taskContextToScope } from '../lib/scope'
+import { candidatesToEvidence } from '../lib/candidatesToEvidence'
 import { useScopeExperiments } from '../lib/scopeData'
 import { nextProposalId, useAgentStore } from '../stores/agent'
 import { usePageContextStore } from '../stores/pageContext'
@@ -41,7 +41,6 @@ export function ModelingPage() {
     selectionMode,
     ragEvidence,
     ragEvidenceMeta,
-    ragEvidenceLoading,
     ragEvidenceError,
     scientificPack,
     scientificLoading,
@@ -72,42 +71,7 @@ export function ModelingPage() {
       )
   }, [context, ragEvidence, setEvidence])
 
-  const retrieveEvidence = useCallback(() => {
-    let scope
-    try {
-      scope = taskContextToScope(context)
-    } catch (error) {
-      setRagEvidence([], null, error instanceof Error ? error.message : '任务不完整')
-      return
-    }
-    setRagEvidence([], null, null, true)
-    agentApi
-      .evidenceCandidates({
-        task_scope: {
-          material: scope.material,
-          laser_type: scope.laser_type,
-          geometry_type: scope.geometry_type,
-          equipment_id: scope.equipment_id,
-          target: scope.target,
-        },
-        top_k: 20,
-      })
-      .then((result) => {
-        setRagEvidence(
-          result.evidence as unknown as Evidence[],
-          {
-            retrievedHits: result.retrieved_hits,
-            reviewedHits: result.reviewed_hits,
-            evidenceStatus: result.evidence_status,
-          },
-        )
-      })
-      .catch((error) =>
-        setRagEvidence([], null, error instanceof Error ? error.message : '证据检索失败'),
-      )
-  }, [context, setRagEvidence])
-
-  /** 科学检索→精读→验证（RAG→LLM→E2P 全链） */
+  /** 科学检索→精读→验证（RAG→LLM→E2P 全链）；数值候选自动编译为证据篮 */
   const runScientificAnalysis = useCallback(() => {
     let scope
     try {
@@ -132,15 +96,27 @@ export function ModelingPage() {
       .then((knowledge) =>
         agentApi
           .validateKnowledge({ knowledge_pack: knowledge as Record<string, unknown> })
-          .then((validation) =>
+          .then((validation) => {
             setScientificPack({
               corpus: null,
               knowledge: knowledge as Record<string, unknown>,
               validation,
               degraded: false,
               llmModel: String((knowledge as Record<string, unknown>).llm_model ?? 'unknown'),
-            }),
-          ),
+            })
+            // 科学链数值候选 → 证据篮（编译/模型策略直接消费）
+            const converted = candidatesToEvidence(
+              knowledge as Record<string, unknown>,
+              scope,
+            )
+            if (converted.length > 0) {
+              setRagEvidence(converted, {
+                retrievedHits: converted.length,
+                reviewedHits: validation.validated_candidates.length,
+                evidenceStatus: 'scientific_analysis',
+              })
+            }
+          }),
       )
       .catch((error) => {
         const message = error instanceof Error ? error.message : '科学分析失败'
@@ -150,7 +126,7 @@ export function ModelingPage() {
             : ''
         setScientificPack(null, `${message}${hint}`)
       })
-  }, [context, setScientificPack])
+  }, [context, setScientificPack, setRagEvidence])
 
   const runPolicy = useCallback(() => {
     let scope
@@ -253,16 +229,16 @@ export function ModelingPage() {
       <div className="row" style={{ marginBottom: 16 }}>
         <button
           className="btn"
-          onClick={retrieveEvidence}
-          disabled={ragEvidenceLoading || loading || !gates?.modeling}
-          title="从已审核文献语料检索并编译 Evidence（不依赖 LLM）"
+          onClick={runScientificAnalysis}
+          disabled={scientificLoading || loading || !gates?.modeling}
+          title="科学检索（多意图语料包）→ LLM 三 pass 精读 → 确定性验证（RAG→LLM→E2P 全链）；数值候选自动进入证据篮"
         >
-          {ragEvidenceLoading ? (
+          {scientificLoading ? (
             <>
-              <span className="spinner" /> 检索中…
+              <span className="spinner" /> 科学分析中…
             </>
           ) : (
-            '检索证据（RAG→E2P）'
+            '科学检索与精读（RAG→LLM→E2P）'
           )}
         </button>
         <button className="btn" onClick={compileEvidence} disabled={evidenceLoading}>
@@ -281,20 +257,6 @@ export function ModelingPage() {
             </>
           ) : (
             '获取 E2P Model Policy'
-          )}
-        </button>
-        <button
-          className="btn"
-          onClick={runScientificAnalysis}
-          disabled={scientificLoading || loading || !gates?.modeling}
-          title="科学检索（多意图语料包）→ LLM 精读 → 确定性验证（RAG→LLM→E2P 全链）"
-        >
-          {scientificLoading ? (
-            <>
-              <span className="spinner" /> 科学分析中…
-            </>
-          ) : (
-            '科学检索与精读（RAG→LLM→E2P）'
           )}
         </button>
         <button

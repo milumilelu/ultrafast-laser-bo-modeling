@@ -139,6 +139,21 @@ export const agentApi = {
     })
   },
 
+  /** 参数辨识 V2：raw / physics / hybrid 三模式 + 双排名输出。 */
+  runIdentificationV2(payload: {
+    rows: Record<string, unknown>[]
+    target: string
+    mode: 'raw' | 'physics' | 'hybrid'
+    device_properties?: Record<
+      string,
+      { value: number; unit: string }
+    >
+  }): Promise<Record<string, unknown>> {
+    return request(config.agentApiUrl, 'POST', '/api/v1/scientific/identification-v2', payload, {
+      timeoutMs: 120_000,
+    })
+  },
+
   createSession(title?: string): Promise<AgentSession> {
     return request(config.agentApiUrl, 'POST', '/chat/sessions', {
       title: title ?? '超快激光工艺智能工作台',
