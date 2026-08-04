@@ -19,19 +19,60 @@ export interface AgentChatPayload {
   stream: boolean
 }
 
+export interface LlmConfig {
+  provider: string | null
+  model: string | null
+  api_base: string | null
+  api_key_env: string | null
+  api_key_available: boolean
+}
+
+export interface LlmProviderInfo {
+  providers: { name: string; models: string[]; api_base: string }[]
+}
+
+export interface LlmTestResult {
+  configured: boolean
+  provider: string | null
+  model: string | null
+  api_key_available: boolean
+  external_call_performed: boolean
+  valid: boolean
+  message: string | null
+}
+
 export const agentApi = {
   health(): Promise<{ status: string; api_version: string }> {
     return request(config.agentApiUrl, 'GET', '/health')
   },
 
-  llmConfig(): Promise<{
-    provider: string | null
-    model: string | null
-    api_base: string | null
-    api_key_env: string | null
+  llmConfig(): Promise<LlmConfig> {
+    return request(config.agentApiUrl, 'GET', '/llm/config')
+  },
+
+  llmProviders(): Promise<LlmProviderInfo> {
+    return request(config.agentApiUrl, 'GET', '/llm/providers')
+  },
+
+  saveLlmConfig(payload: {
+    provider: string
+    model: string
+    api_base?: string | null
+    api_key_env?: string | null
+  }): Promise<{ saved: boolean; provider: string; model: string }> {
+    return request(config.agentApiUrl, 'POST', '/llm/config', payload)
+  },
+
+  saveLlmApiKey(apiKey: string): Promise<{
+    saved: boolean
+    encryption: string
     api_key_available: boolean
   }> {
-    return request(config.agentApiUrl, 'GET', '/llm/config')
+    return request(config.agentApiUrl, 'POST', '/llm/api-key', { api_key: apiKey })
+  },
+
+  testLlm(): Promise<LlmTestResult> {
+    return request(config.agentApiUrl, 'POST', '/llm/test', {}, { timeoutMs: 60_000 })
   },
 
   createSession(title?: string): Promise<AgentSession> {

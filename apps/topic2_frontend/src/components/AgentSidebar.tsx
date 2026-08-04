@@ -17,6 +17,7 @@ import type { AgentProposal } from '../stores/agent'
 import { usePageContextStore } from '../stores/pageContext'
 import { useTaskContextStore } from '../stores/taskContext'
 import { AgentProposalCard } from './AgentProposalCard'
+import { LlmConfigModal } from './LlmConfigModal'
 import { StatusBadge } from './StatusBadge'
 
 export type AgentQuickAction = { label: string; prompt: string }
@@ -198,6 +199,7 @@ export function AgentSidebar() {
   }
 
   const pendingProposals = proposals.filter((proposal) => proposal.status === 'pending')
+  const [showLlmConfig, setShowLlmConfig] = useState(false)
 
   return (
     <aside className={`agent-panel ${expanded ? '' : 'collapsed'}`} data-testid="agent-sidebar">
@@ -206,6 +208,13 @@ export function AgentSidebar() {
           <div className="agent-header">
             <span className="agent-title">超快激光 Agent</span>
             <StatusBadge tone={statusTone()}>{agentStatusLabel(status)}</StatusBadge>
+            <button
+              className="btn small"
+              title="配置 LLM（Provider / 模型 / API Key）"
+              onClick={() => setShowLlmConfig(true)}
+            >
+              配置
+            </button>
             <button className="btn small" title="跟随当前页面" onClick={() => setFollowPage(!followPage)}>
               {followPage ? '✓ 跟随页面' : '跟随页面'}
             </button>
@@ -213,6 +222,13 @@ export function AgentSidebar() {
               »
             </button>
           </div>
+
+          {showLlmConfig && (
+            <LlmConfigModal
+              onClose={() => setShowLlmConfig(false)}
+              onSaved={() => void checkHealth()}
+            />
+          )}
 
           <div className="agent-context-box">
             <div className="ctx-line">

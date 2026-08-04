@@ -45,7 +45,10 @@ def build_background_worker():
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     from ultrafast_agent.jobs import BackgroundWorkerRunner
+    from ultrafast_memory.core.llm_config import restore_api_key_from_store
 
+    # 启动时恢复 DPAPI 加密保存的 API Key 到进程环境变量（无需重启后重新配置）
+    restore_api_key_from_store()
     runner = BackgroundWorkerRunner(build_background_worker())
     runner.start()
     try:
