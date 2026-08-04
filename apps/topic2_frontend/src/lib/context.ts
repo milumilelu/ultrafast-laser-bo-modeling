@@ -5,6 +5,7 @@ import {
   laserTypeLabel,
   materialLabel,
   objectiveLabel,
+  objectiveToTarget,
   processParamLabel,
   processTaskLabel,
   targetLabel,
@@ -25,8 +26,9 @@ export function formatTaskContextLine(context: TaskContextState | null): string 
     .filter(([, value]) => value !== '' && value !== null && value !== undefined)
     .map(([key, value]) => `${processParamLabel(key) ?? key}=${String(value)}`)
   if (params.length > 0) parts.push(`任务参数=${params.join(',')}`)
-  const targets = context.targetMetrics.map((metric) => targetLabel(metric.target))
-  if (targets.length > 0) parts.push(`科学目标=${targets.join('+')}`)
+  // 科学目标始终由加工目标派生，杜绝旧版本 targetMetrics 残留造成的语义矛盾。
+  const derivedTarget = objectiveToTarget(context.objective)
+  if (derivedTarget) parts.push(`科学目标=${targetLabel(derivedTarget)}`)
   return parts.join(' / ')
 }
 

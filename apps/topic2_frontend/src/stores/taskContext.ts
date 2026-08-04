@@ -102,7 +102,26 @@ export function migrateLegacyContext(state: TaskContextState): TaskContextState 
       migrated.targetMetrics[0].target === 'roughness_um' ? 'quality_first' : 'efficiency_first'
     changed = true
   }
+  // 科学目标只由加工目标派生：与 objective 冲突的旧 targetMetrics 残留一律清除。
+  if (migrated.objective && migrated.targetMetrics.length > 0) {
+    const derived = objectiveToTargetForStore(migrated.objective)
+    if (
+      derived !== null &&
+      migrated.targetMetrics.every((metric) => metric.target !== derived)
+    ) {
+      migrated.targetMetrics = []
+      changed = true
+    }
+  }
   return changed ? { ...migrated, updatedAt: migrated.updatedAt } : migrated
+}
+
+function objectiveToTargetForStore(
+  mode: 'quality_first' | 'efficiency_first',
+): 'depth_um' | 'roughness_um' | null {
+  if (mode === 'quality_first') return 'roughness_um'
+  if (mode === 'efficiency_first') return 'depth_um'
+  return null
 }
 
 interface TaskContextStore {

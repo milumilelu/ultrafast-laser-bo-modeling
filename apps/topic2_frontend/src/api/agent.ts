@@ -24,6 +24,16 @@ export const agentApi = {
     return request(config.agentApiUrl, 'GET', '/health')
   },
 
+  llmConfig(): Promise<{
+    provider: string | null
+    model: string | null
+    api_base: string | null
+    api_key_env: string | null
+    api_key_available: boolean
+  }> {
+    return request(config.agentApiUrl, 'GET', '/llm/config')
+  },
+
   createSession(title?: string): Promise<AgentSession> {
     return request(config.agentApiUrl, 'POST', '/chat/sessions', {
       title: title ?? '超快激光工艺智能工作台',

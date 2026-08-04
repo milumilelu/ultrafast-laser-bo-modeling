@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { AgentChatResponse } from '../api/types'
 import { agentApi } from '../api/agent'
 import { buildAgentSystemPrefix, formatTaskContextLine } from '../lib/context'
 import { agentStatusLabel } from '../lib/format'
@@ -19,6 +20,21 @@ import { AgentProposalCard } from './AgentProposalCard'
 import { StatusBadge } from './StatusBadge'
 
 export type AgentQuickAction = { label: string; prompt: string }
+
+/** 识别 Agent 服务的确定性降级回复（LLM 未配置 / Mock 路径）。 */
+const DEGRADED_REPLY_MARKERS = [
+  '已保存当前明确任务事实',
+  '无法可靠生成下一项结构化行动',
+  '本次回复不表示任务完成',
+]
+
+function isDegradedReply(response: AgentChatResponse): boolean {
+  const text = response.assistant_message ?? ''
+  return (
+    DEGRADED_REPLY_MARKERS.some((marker) => text.includes(marker)) &&
+    (response.tool_calls ?? []).length === 0
+  )
+}
 
 export function AgentSidebar() {
   const {
@@ -58,7 +74,15 @@ export function AgentSidebar() {
     setLastError(null)
     try {
       await agentApi.health()
-      setDegraded(false)
+      // LLM 未配置时 Agent 只能走确定性降级回复：状态标记为降级而非已完成。
+      const config = await agentApi.llmConfig().catch(() => null)
+      if (config && config.api_key_available === false) {
+        setDegraded(true)
+        setLastError('LLM 未配置（DEEPSEEK_API_KEY 缺失），Agent 使用确定性降级模式。')
+      } else {
+        setDegraded(false)
+        setLastError(null)
+      }
     } catch {
       setDegraded(true)
     }
@@ -68,8 +92,17 @@ export function AgentSidebar() {
     let cancelled = false
     agentApi
       .health()
-      .then(() => {
-        if (!cancelled) setDegraded(false)
+      .then(async () => {
+        if (cancelled) return
+        const config = await agentApi.llmConfig().catch(() => null)
+        if (cancelled) return
+        if (config && config.api_key_available === false) {
+          setDegraded(true)
+          setLastError('LLM 未配置（DEEPSEEK_API_KEY 缺失），Agent 使用确定性降级模式。')
+        } else {
+          setDegraded(false)
+          setLastError(null)
+        }
       })
       .catch(() => {
         if (!cancelled) setDegraded(true)
@@ -77,7 +110,7 @@ export function AgentSidebar() {
     return () => {
       cancelled = true
     }
-  }, [setDegraded])
+  }, [setDegraded, setLastError])
 
   const sendMessage = useCallback(
     async (rawText: string) => {
@@ -102,7 +135,13 @@ export function AgentSidebar() {
           mode: 'agent',
           stream: false,
         })
-        setStatus(inferAgentStatus(response))
+        // Mock 降级回复（LLM 未配置时）必须显示为降级，而不是"已完成"。
+        if (isDegradedReply(response)) {
+          setDegraded(true)
+          setStatus('degraded')
+        } else {
+          setStatus(inferAgentStatus(response))
+        }
         addAssistantMessage(response.assistant_message, {
           toolCalls: response.tool_calls ?? [],
           references: collectReferences(response),
@@ -187,7 +226,11 @@ export function AgentSidebar() {
 
           {degraded && (
             <div className="warn-banner" style={{ margin: 8 }}>
-              <span>Agent 当前不可用，已切换至标准科学计算模式。</span>
+              <span>
+                {lastError
+                  ? lastError
+                  : 'Agent 当前不可用，已切换至标准科学计算模式。'}
+              </span>
               <button className="btn small" onClick={() => void checkHealth()}>
                 重新检测
               </button>
