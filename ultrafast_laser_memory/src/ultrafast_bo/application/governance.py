@@ -173,6 +173,7 @@ class BOReadinessReport:
     noise_estimate: float | None
     validation_metrics: dict[str, Any]
     uncertainty_calibrated: bool
+    calibration_reasons: list[str]
     blocking_reasons: list[str]
     warnings: list[str]
 
@@ -208,9 +209,14 @@ class BOReadinessAssessmentService:
             variances = [float(np.var(values, ddof=1)) for values in replicate_groups]
             noise = float(math.sqrt(max(float(np.mean(variances)), 0.0)))
         metrics = dict(validation_metrics or {})
-        calibrated = bool(metrics.get("prediction_interval_coverage") is not None and metrics.get("uncertainty_calibration_error") is not None)
+        # P1：校准必须是"验证产物"且达到准入标准；"指标存在"不再等于"已经校准"。
+        from ultrafast_bo.application.validation import calibration_verdict
+
+        calibrated, calibration_reasons = calibration_verdict(metrics)
         warnings: list[str] = []
         blocking: list[str] = []
+        if calibration_reasons:
+            warnings.extend(f"calibration:{reason}" for reason in calibration_reasons)
         dimension = sum(1 for lo, hi in parameter_bounds.values() if float(hi) > float(lo))
         if not features:
             blocking.append("no_model_features")
@@ -234,7 +240,7 @@ class BOReadinessAssessmentService:
             status = BOModelStatus.DATA_DRIVEN_BO.value
         return BOReadinessReport(
             status, len(rows), len(target_rows), len(complete), dimension, coverage,
-            replicate_count, noise, metrics, calibrated, blocking, warnings,
+            replicate_count, noise, metrics, calibrated, calibration_reasons, blocking, warnings,
         )
 
 

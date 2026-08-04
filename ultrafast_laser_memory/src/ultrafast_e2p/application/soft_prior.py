@@ -52,8 +52,14 @@ def compile_prior_spec(bundle: EvidenceBundle) -> dict[str, Any]:
     }
 
 
-def _smooth_range_penalty(values: np.ndarray, lower: float, upper: float) -> np.ndarray:
-    width = max(upper - lower, np.finfo(float).eps)
+def _smooth_range_penalty(
+    values: np.ndarray, lower: float, upper: float, scale: float | None = None
+) -> np.ndarray:
+    # 惩罚距离相对"参数空间的机器范围"归一化（scale 提供），而不是 prior
+    # 区间自身宽度：窄 prior（5 kHz）除以自身宽度会在远处产生数百量级的
+    # 二次惩罚，使归一化后绝大多数候选的 prior 分数坍缩为 0，prior 退化为
+    # "只惩罚最远点"。
+    width = max(float(scale) if scale else (upper - lower), np.finfo(float).eps)
     below = np.maximum(lower - values, 0) / width
     above = np.maximum(values - upper, 0) / width
     return -(below**2 + above**2)
@@ -62,15 +68,21 @@ def _smooth_range_penalty(values: np.ndarray, lower: float, upper: float) -> np.
 def log_prior_score(
     candidates: Mapping[str, np.ndarray],
     prior_spec: dict[str, Any],
+    scale_by: Mapping[str, tuple[float, float]] | None = None,
 ) -> np.ndarray:
     first = next(iter(candidates.values()))
     scores = np.zeros_like(np.asarray(first, dtype=float))
     for preference in prior_spec.get("range_preferences", []):
         values = np.asarray(candidates[preference["parameter"]], dtype=float)
+        scale = None
+        if scale_by and preference["parameter"] in scale_by:
+            lower, upper = scale_by[preference["parameter"]]
+            scale = max(float(upper) - float(lower), np.finfo(float).eps)
         scores += float(preference["fixed_weight"]) * _smooth_range_penalty(
             values,
             float(preference["lower"]),
             float(preference["upper"]),
+            scale=scale,
         )
     return scores
 

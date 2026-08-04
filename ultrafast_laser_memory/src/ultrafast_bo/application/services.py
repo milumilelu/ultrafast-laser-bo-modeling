@@ -6,6 +6,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import ConstantKernel, Matern, WhiteKernel
 from sklearn.pipeline import Pipeline
@@ -114,6 +115,8 @@ class OfflineModelingService:
         model_status: BOModelStatus,
         candidate_count: int = 256,
         prior_spec: dict[str, Any] | None = None,
+        outcome_constraints: list[dict[str, Any]] | None = None,
+        point_predictor: Any | None = None,
     ) -> dict[str, Any]:
         target = self._select_target(samples, task_spec.get("objective_metric"))
         feature_names = self._select_features(samples, bounds, target)
@@ -147,7 +150,12 @@ class OfflineModelingService:
         )
         pipeline.fit(x, y)
         candidates = self._candidates(bounds, feature_names, candidate_count, int(task_spec.get("random_seed", 42)))
+        # 点预测模型：Group-CV winner（P3）可覆盖 GPR 的均值，不确定性始终来自 GPR。
+        if point_predictor is not None:
+            point_mean = np.asarray(point_predictor.predict(candidates), dtype=float) * sign
         mean, std = pipeline.predict(candidates, return_std=True)
+        if point_predictor is not None:
+            mean = point_mean
         beta = 1.25 if model_status == BOModelStatus.HYBRID_RULE_BO else 2.0
         ucb = mean + beta * std
         if model_status == BOModelStatus.HYBRID_RULE_BO:
@@ -155,13 +163,58 @@ class OfflineModelingService:
             score = 0.8 * _normalize_vector(ucb) - 0.2 * center_penalty
         else:
             score = ucb
+        # P2（第一层）：constrained acquisition —— 候选级乘性可行概率。
+        # 仅当 outcome 约束的目标指标与本模型目标一致时才可计算（同一预测分布）；
+        # 跨指标约束无联合模型，保守地不计入 acquisition（事后由第二层过滤）。
+        outcome_constraints = (
+            outcome_constraints
+            if outcome_constraints is not None
+            else task_spec.get("outcome_constraints")
+        )
+        feasibility = None
+        feasibility_aware = False
+        if outcome_constraints:
+            same_target = [
+                c for c in outcome_constraints
+                if str(c.get("metric")) == target and isinstance(c.get("threshold"), (int, float))
+            ]
+            if same_target:
+                probability = np.ones(len(candidates), dtype=float)
+                for constraint in same_target:
+                    with np.errstate(divide="ignore", invalid="ignore"):
+                        z = (float(constraint["threshold"]) - mean) / np.maximum(std, 1e-12)
+                    cdf = 0.5 * (1.0 + np.vectorize(math.erf)(z / math.sqrt(2.0)))
+                    probability *= (
+                        cdf
+                        if constraint.get("operator", "max") == "max"
+                        else 1.0 - cdf
+                    )
+                # 不可行候选（P≈0）直接淘汰；对数空间避免下溢
+                safe = np.maximum(probability, 1e-12)
+                score = score * safe
+                feasibility = {
+                    "mode": "multiplicative_acquisition",
+                    "constraints": [
+                        {
+                            "metric": c.get("metric"),
+                            "operator": c.get("operator", "max"),
+                            "threshold": c.get("threshold"),
+                        }
+                        for c in same_target
+                    ],
+                    "candidate_feasibility_min": float(np.min(safe)),
+                    "candidate_feasibility_mean": float(np.mean(safe)),
+                }
+                feasibility_aware = True
         search_prior = prior_spec or {}
         if search_prior.get("range_preferences"):
             # E2P soft search prior：文献只改变候选排序偏好，绝不删除合法机器空间。
             candidate_map = {
                 name: candidates[:, idx] for idx, name in enumerate(feature_names)
             }
-            prior_score = log_prior_score(candidate_map, search_prior)
+            # 惩罚尺度相对机器范围归一化（窄 prior 区间不再导致二次惩罚爆炸）
+            prior_scale = {name: (float(bounds[name][0]), float(bounds[name][1])) for name in feature_names}
+            prior_score = log_prior_score(candidate_map, search_prior, scale_by=prior_scale)
             # 数据衰减基于独立参数组合数（DataProfile.n_unique_designs），
             # 而不是有效行数：重复实验不增加参数空间的探索程度。
             n_unique_designs = len(
@@ -177,7 +230,9 @@ class OfflineModelingService:
                 float(task_spec.get("prior_alpha", 0.1)),
                 n_unique_designs,
             )
-            score = _normalize_vector(score) + lambda_t * prior_score
+            # prior_score 归一化到 [-1, 0]（最优区间=0，最差=-1）：
+            # 未归一化时 penalty 可达数百量级，λ_t 衰减无法压住错误先验的误导。
+            score = _normalize_vector(score) + lambda_t * _normalize_prior_score(prior_score)
         selected_index = int(np.argmax(score))
         selected = {
             name: _parameter_value(name, float(candidates[selected_index, idx]))
@@ -194,7 +249,11 @@ class OfflineModelingService:
             "acquisition_score": float(score[selected_index]),
             "feature_names": feature_names,
             "model_rows": len(model_rows),
-            "model": "GaussianProcessRegressor(Matern)",
+            "model": (
+                "GroupCV_winner"
+                if point_predictor is not None
+                else "GaussianProcessRegressor(Matern)"
+            ),
             # 真实执行的 acquisition 溯源：执行什么就记录什么。
             "acquisition_info": {
                 "family": "UCB",
@@ -206,6 +265,8 @@ class OfflineModelingService:
                 "acquisition_type": "hybrid_ucb" if hybrid_used else "ucb",
             },
         }
+        if feasibility_aware:
+            result["acquisition_info"]["feasibility_aware"] = feasibility
         if prior_used:
             result["prior_spec"] = search_prior
             result["search_prior_applied"] = True
@@ -277,8 +338,9 @@ class _BOCoreEngine:
         approval_verifier: Any | None = None,
     ) -> dict[str, Any]:
         prior_items = list(approved_priors or [])
-        # BO surrogate 选择：不确定性要求由 E2P ModelPolicy 提出；
-        # 当前唯一满足 uncertainty_required 的模型是 GPR（ModelRegistry.supports_uncertainty）。
+        # BO surrogate 选择：候选集与评价要求由 E2P ModelPolicy 提出；
+        # 最终 winner 由真实数据 Group-CV（RMSE/MAE）决定（P3）。
+        model_policy = model_policy or task_spec.get("model_policy")
         surrogate_choice = None
         if model_policy:
             candidates = model_policy.get("candidate_models") or []
@@ -304,8 +366,9 @@ class _BOCoreEngine:
                     ],
                 ).to_dict()
             surrogate_choice = {
-                "model": "GPR",
-                "basis": "uncertainty_required_by_model_policy",
+                "model": None,
+                "basis": "group_cv_pending",
+                "candidate_models": candidates,
                 "model_policy_version": model_policy.get("model_policy_version"),
             }
         knowledge_gate = task_spec.get("knowledge_gate_decision") or {}
@@ -420,6 +483,27 @@ class _BOCoreEngine:
                 warnings=["insufficient validated samples for surrogate modeling"],
                 audit_trace=[*audit, {"step": "bo_mode", "status": model_status.value}],
             ).to_dict()
+        # P3：ModelPolicy 候选集 → Group-CV → winner（唯一执行链）。
+        winner_estimator, selection_report = self._group_cv_selection(
+            valid_samples, bounded, task_spec, model_policy, surrogate_choice
+        )
+        if surrogate_choice is not None and selection_report is not None:
+            surrogate_choice["model"] = selection_report["selected_model"]
+            surrogate_choice["basis"] = "group_cv_rmse_mae"
+            surrogate_choice["cv_folds"] = selection_report["cv_folds"]
+            surrogate_choice["metrics"] = selection_report["metrics"]
+            audit.append(
+                {
+                    "step": "group_cv_model_selection",
+                    "status": "success",
+                    "selected": selection_report["selected_model"],
+                    "cv_folds": selection_report["cv_folds"],
+                    "rmse_by_model": {
+                        name: round(float(info["RMSE"]), 4)
+                        for name, info in selection_report["metrics"].items()
+                    },
+                }
+            )
         try:
             model = self.modeling.fit_and_recommend(
                 valid_samples,
@@ -428,6 +512,8 @@ class _BOCoreEngine:
                 model_status,
                 int(task_spec.get("candidate_count", 256)),
                 prior_spec=prior_spec,
+                outcome_constraints=task_spec.get("outcome_constraints"),
+                point_predictor=winner_estimator,
             )
         except BOBlockedError as exc:
             parameters = _cold_start_candidate(bounded)
@@ -474,6 +560,74 @@ class _BOCoreEngine:
                 },
             ],
         ).to_dict()
+
+    def _group_cv_selection(
+        self,
+        valid_samples: list[BOSample],
+        bounds: dict[str, list[float]],
+        task_spec: dict[str, Any],
+        model_policy: dict[str, Any] | None,
+        surrogate_choice: dict[str, Any] | None,
+    ) -> tuple[Any | None, dict[str, Any] | None]:
+        """ModelPolicy 候选 → Group-CV（RMSE/MAE）→ winner estimator。
+
+        返回 (winner_estimator, selection_report)。winner 非 GPR 时其点预测
+        驱动推荐（不确定性仍由 GPR 提供）；GPR 胜出时返回 None（走默认路径）。
+        无 model_policy 或数据不足（<2 独立设计）时返回 (None, None)。
+        """
+        if not model_policy:
+            return None, None
+        candidates = model_policy.get("candidate_models") or []
+        if not candidates:
+            return None, None
+        try:
+            target = self.modeling._select_target(valid_samples, task_spec.get("objective_metric"))
+            features = self.modeling._select_features(valid_samples, bounds, target)
+            if not features:
+                return None, None
+            rows = [
+                sample
+                for sample in valid_samples
+                if target in sample.y_metrics
+                and all(name in sample.x_parameters for name in features)
+            ]
+            if len(rows) < 5:
+                return None, None
+            frame = pd.DataFrame(
+                {
+                    **{name: [row.x_parameters[name] for row in rows] for name in features},
+                    target: [row.y_metrics[target] for row in rows],
+                }
+            )
+            groups = [
+                str(sorted((name, row.x_parameters[name]) for name in features))
+                for row in rows
+            ]
+            if len(set(groups)) < 2:
+                return None, None
+            from ultrafast_e2p.application.model_selection import select_model
+
+            requirements = model_policy.get("requirements") or {}
+            selection = select_model(
+                frame[features],
+                frame[target],
+                groups,
+                candidate_models=candidates,
+                max_folds=5,
+                random_seed=int(task_spec.get("random_seed", 42)),
+                uncertainty_required=bool(requirements.get("uncertainty_required")),
+            )
+        except (ValueError, TypeError, KeyError):
+            return None, None
+        winner = selection.selected_model
+        report = {
+            "selected_model": winner,
+            "cv_folds": selection.cv_folds,
+            "metrics": selection.metrics_by_model,
+        }
+        if winner != "GPR":
+            return selection.estimator, report
+        return None, report
 
 
 class FeedbackService:
@@ -631,6 +785,12 @@ def _normalize_vector(values: np.ndarray) -> np.ndarray:
     if math.isclose(minimum, maximum):
         return np.zeros_like(values)
     return (values - minimum) / (maximum - minimum)
+
+
+def _normalize_prior_score(values: np.ndarray) -> np.ndarray:
+    """prior score（≤0，值越大越偏好）归一化到 [-1, 0]。"""
+    normalized = _normalize_vector(values)
+    return normalized - 1.0
 
 
 def _normalize_candidates(

@@ -60,9 +60,10 @@ class BORecommendationService:
             feature_schema_version=task_spec.get("feature_schema_version", "1.0"),
         )
         bounds = _numeric_bounds(machine_context.get("machine_bounds") or {})
+        validation = task_spec.get("validation_artifact") or task_spec.get("validation_metrics")
         readiness = self.readiness.assess(
             scoped, target_metric=str(target), parameter_bounds=bounds,
-            validation_metrics=task_spec.get("validation_metrics"),
+            validation_metrics=validation,
         )
         dataset = self.registry.register_dataset(
             slice_report.selected_sample_ids,
