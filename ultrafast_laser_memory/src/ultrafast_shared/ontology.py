@@ -73,7 +73,20 @@ MATERIAL_ALIASES: dict[str, tuple[str, ...]] = {
     "FusedSilica": ("fused silica", "fused quartz", "quartz glass", "sio2 glass", "熔融石英", "石英玻璃", "熔石英"),
     "SiC": ("sic", "silicon carbide", "碳化硅", "碳化硅陶瓷", "碳化硅材料"),
     "Ti6Al4V": ("ti6al4v", "ti-6al-4v", "tc4", "titanium alloy", "titanium", "钛合金", "钛合金tc4", "钛"),
-    "ZrO2": ("zro2", "zirconia", "zirconium dioxide", "氧化锆", "氧化锆陶瓷"),
+    "ZrO2": (
+        "zro2",
+        "zirconia",
+        "zirconium dioxide",
+        "tbc ysz",
+        "tbc_ysz",
+        "ysz",
+        "yttria stabilized zirconia",
+        "yttria-stabilized zirconia",
+        "氧化锆",
+        "氧化锆陶瓷",
+        "氧化钇稳定氧化锆",
+        "热障涂层",
+    ),
 }
 
 LASER_TYPE_ALIASES: dict[str, tuple[str, ...]] = {

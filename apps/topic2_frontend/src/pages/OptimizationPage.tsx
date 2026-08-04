@@ -181,7 +181,7 @@ export function OptimizationPage() {
           equipment_id: scope.equipment_id,
           target: scope.target,
         },
-        top_k: 8,
+        top_k: 20,
       })
       .then((result) => {
         setRagEvidence(

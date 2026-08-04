@@ -29,16 +29,39 @@ PARAMETER_MAPPING = {
 
 SUPPORTED_TARGETS = {"depth_um", "roughness_um"}
 
+# 工艺参数导向的检索词：没有这些词时，"CFRP depth" 会命中土木工程 CFRP
+# 加固混凝土论文（effective depth of steel reinforcement），而非激光加工文献。
+LASER_PROCESS_TERMS = (
+    "laser machining ablation scanning femtosecond picosecond pulse "
+    "repetition rate frequency power hatch spacing scan speed passes depth"
+)
+
+_LASER_TYPE_TERM = {"fs": "femtosecond laser", "ps": "picosecond laser"}
+
+
+def _build_evidence_query(task_scope: dict[str, Any], query: str | None) -> str:
+    if query:
+        return query
+    laser = _LASER_TYPE_TERM.get(str(task_scope.get("laser_type") or "").lower())
+    parts = [
+        task_scope.get("material"),
+        laser,
+        "laser machining ablation",
+        task_scope.get("process_type") or task_scope.get("geometry_type"),
+        task_scope.get("target"),
+        LASER_PROCESS_TERMS,
+    ]
+    return " ".join(str(item) for item in parts if item)
+
 
 def rag_evidence_to_topic2(
     task_scope: dict[str, Any],
     query: str | None = None,
-    top_k: int = 8,
+    top_k: int = 20,
     include_unreviewed_candidates: bool = False,
 ) -> dict[str, Any]:
     """按任务 scope 检索 RAG，抽取参数观测并编译为 Topic2 Evidence[]。"""
     material = task_scope.get("material")
-    process_type = task_scope.get("process_type") or task_scope.get("geometry_type")
     target = task_scope.get("target")
     if target not in SUPPORTED_TARGETS:
         raise ValueError(f"unsupported target: {target}")
@@ -49,9 +72,7 @@ def rag_evidence_to_topic2(
     # 语义匹配由查询完成，scope 适用性由下游 E2P compile 逐维判定。
     pack = query_rag(
         {
-            "query": query or " ".join(
-                str(item or "") for item in (material, process_type, target)
-            ),
+            "query": _build_evidence_query(task_scope, query),
             "filters": filters,
             "top_k": top_k,
             "purpose": "parameter_recommendation",
@@ -67,9 +88,19 @@ def rag_evidence_to_topic2(
         elif include_unreviewed_candidates:
             unreviewed_hits.append(hit)
 
+    # 同一论文的重复 chunk（同内容）只保留一条，避免挤占候选名额
+    seen_content: set[str] = set()
+    ordered_candidates: list[dict[str, Any]] = []
+    for hit in [*reviewed_hits, *unreviewed_hits]:
+        content = str(hit.get("content") or "").strip()
+        if not content or content in seen_content:
+            continue
+        seen_content.add(content)
+        ordered_candidates.append(hit)
+
     evidence: list[dict[str, Any]] = []
     extraction: dict[str, dict[str, Any]] = {}
-    for hit in [*reviewed_hits, *unreviewed_hits]:
+    for hit in ordered_candidates:
         metadata = hit.get("metadata") if isinstance(hit.get("metadata"), dict) else {}
         content = str(hit.get("content") or "")
         for agent_parameter, (topic2_parameter, factor) in PARAMETER_MAPPING.items():

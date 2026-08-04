@@ -20,7 +20,7 @@ PARAMETER_SPECS: dict[str, dict[str, Any]] = {
         "unit": "kHz",
     },
     "pulse_width_fs": {
-        "aliases": ["pulse width", "pulse duration", "脉宽", "脉冲宽度"],
+        "aliases": ["pulse width", "pulse duration", "pulse durations", "脉宽", "脉冲宽度"],
         "units": {"fs": 1.0, "ps": 1000.0},
         "unit": "fs",
     },
@@ -40,7 +40,7 @@ PARAMETER_SPECS: dict[str, dict[str, Any]] = {
         "unit": "um",
     },
     "passes": {
-        "aliases": ["passes", "pass count", "扫描次数", "加工遍数"],
+        "aliases": ["passes", "pass count", "overscan", "overscans", "扫描次数", "加工遍数"],
         "units": {"": 1.0},
         "unit": None,
     },
@@ -238,13 +238,27 @@ def _text_observations(text: str, name: str, source_ref: str) -> list[dict[str, 
     if not spec:
         return []
     alias = "|".join(re.escape(item) for item in spec["aliases"])
-    unit = "|".join(re.escape(item) for item in spec["units"] if item)
-    number = r"[-+]?\d+(?:\.\d+)?"
-    suffix = rf"\s*(?P<unit>{unit})" if unit else ""
-    pattern = re.compile(
-        rf"(?:{alias})\s*(?:[:=：为]|is|of)?\s*(?P<value>{number}){suffix}",
-        re.IGNORECASE,
+    units = spec["units"]
+    # 连接词：分隔符类（冒号/为/逗号/连接号）允许零空格紧贴（中文"扫描速度为"）；
+    # 单词类（is/set to/reduced to/at/of/with/...）需至少一个空格。
+    connector = (
+        r"(?:\s*[:=：为,，~–—\-\u2013]\s*"
+        r"|\s+(?:is|was|were|has been|had been|set|chosen|adjusted|reduced|"
+        r"increased|varied|kept|maintained|at|of|to|with|from|between|在|到|约))*"
     )
+    number = r"[-+]?\d+(?:\.\d+)?"
+    range_tail = r"(?:\s*(?:to|and|–|—|-|~|至)\s*\d+(?:\.\d+)?)?"
+    base = rf"(?:{alias}){connector}\s*(?P<value>{number})"
+    if units:
+        unit = "|".join(re.escape(item) for item in units if item)
+        # 单位可选：裸数字（如 "frequency 100"）由 _coerce_value 的单位校验拒绝
+        pattern = re.compile(
+            rf"{base}(?:{range_tail}\s*)?(?P<unit>{unit})?",
+            re.IGNORECASE,
+        )
+    else:
+        # 无单位参数（passes 等）：纯数值即可，允许跟随范围
+        pattern = re.compile(rf"{base}{range_tail}", re.IGNORECASE)
     output = []
     for match in pattern.finditer(text):
         parsed = _coerce_value(match.group("value"), match.groupdict().get("unit"), name)
