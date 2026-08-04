@@ -18,8 +18,24 @@ root_packages =
     ultrafast_domain
     ultrafast_e2p
     ultrafast_integrations
+    ultrafast_knowledge
     ultrafast_memory
+    ultrafast_physics
     ultrafast_shared
+
+[importlinter:contract:physics-leaf]
+name = Physics must not depend on other project packages
+type = forbidden
+source_modules =
+    ultrafast_physics
+forbidden_modules =
+    ultrafast_agent
+    ultrafast_bo
+    ultrafast_domain
+    ultrafast_e2p
+    ultrafast_integrations
+    ultrafast_knowledge
+    ultrafast_memory
 
 [importlinter:contract:domain-leaf]
 name = Domain must not depend on other project packages
