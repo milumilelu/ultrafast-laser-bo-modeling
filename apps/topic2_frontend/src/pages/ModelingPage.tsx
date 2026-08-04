@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect } from 'react'
 
+import type { Evidence } from '../api/types'
+import { agentApi } from '../api/agent'
 import { topic2Api } from '../api/topic2'
 import { ErrorBanner, EmptyState } from '../components/Banners'
 import { DataProfileCard } from '../components/DataProfileCard'
@@ -36,9 +38,14 @@ export function ModelingPage() {
     dataProfile,
     selectedModelId,
     selectionMode,
+    ragEvidence,
+    ragEvidenceMeta,
+    ragEvidenceLoading,
+    ragEvidenceError,
     setModelPolicy,
     setTraining,
     setEvidence,
+    setRagEvidence,
     setSelection,
   } = useScienceStore()
   const { gates, loading } = useScopeExperiments()
@@ -53,12 +60,47 @@ export function ModelingPage() {
     }
     setEvidence(null, null, true)
     topic2Api
-      .compileEvidence(scope, [])
+      .compileEvidence(scope, ragEvidence)
       .then((result) => setEvidence(result))
       .catch((error) =>
         setEvidence(null, error instanceof Error ? error.message : 'Evidence 编译失败'),
       )
-  }, [context, setEvidence])
+  }, [context, ragEvidence, setEvidence])
+
+  const retrieveEvidence = useCallback(() => {
+    let scope
+    try {
+      scope = taskContextToScope(context)
+    } catch (error) {
+      setRagEvidence([], null, error instanceof Error ? error.message : '任务不完整')
+      return
+    }
+    setRagEvidence([], null, null, true)
+    agentApi
+      .evidenceCandidates({
+        task_scope: {
+          material: scope.material,
+          laser_type: scope.laser_type,
+          geometry_type: scope.geometry_type,
+          equipment_id: scope.equipment_id,
+          target: scope.target,
+        },
+        top_k: 8,
+      })
+      .then((result) => {
+        setRagEvidence(
+          result.evidence as unknown as Evidence[],
+          {
+            retrievedHits: result.retrieved_hits,
+            reviewedHits: result.reviewed_hits,
+            evidenceStatus: result.evidence_status,
+          },
+        )
+      })
+      .catch((error) =>
+        setRagEvidence([], null, error instanceof Error ? error.message : '证据检索失败'),
+      )
+  }, [context, setRagEvidence])
 
   const runPolicy = useCallback(() => {
     let scope
@@ -74,7 +116,7 @@ export function ModelingPage() {
     }
     setModelPolicy(null, null, true)
     topic2Api
-      .modelPolicy({ scope, data_profile: dataProfile, evidence: [] })
+      .modelPolicy({ scope, data_profile: dataProfile, evidence: ragEvidence })
       .then((result) => {
         setModelPolicy(result)
         setActiveRun(result.run_id)
@@ -82,7 +124,7 @@ export function ModelingPage() {
       .catch((error) =>
         setModelPolicy(null, error instanceof Error ? error.message : 'Model Policy 计算失败'),
       )
-  }, [context, dataProfile, setModelPolicy, setActiveRun])
+  }, [context, dataProfile, ragEvidence, setModelPolicy, setActiveRun])
 
   const runTraining = useCallback(() => {
     let scope
@@ -156,9 +198,23 @@ export function ModelingPage() {
         Service 判定，模型性能由 Topic2 Backend 以 Group-CV 计算，系统推荐仅依据 RMSE/MAE。
       </p>
 
-      <ErrorBanner message={modelPolicyError ?? trainingError ?? evidenceError} />
+      <ErrorBanner message={modelPolicyError ?? trainingError ?? evidenceError ?? ragEvidenceError} />
 
       <div className="row" style={{ marginBottom: 16 }}>
+        <button
+          className="btn"
+          onClick={retrieveEvidence}
+          disabled={ragEvidenceLoading || loading || !gates?.modeling}
+          title="从已审核文献语料检索并编译 Evidence（不依赖 LLM）"
+        >
+          {ragEvidenceLoading ? (
+            <>
+              <span className="spinner" /> 检索中…
+            </>
+          ) : (
+            '检索证据（RAG→E2P）'
+          )}
+        </button>
         <button className="btn" onClick={compileEvidence} disabled={evidenceLoading}>
           {evidenceLoading ? (
             <>
@@ -194,6 +250,11 @@ export function ModelingPage() {
         <StatusBadge tone={gates?.modeling ? 'ok' : 'warn'}>
           当前 scope 数据：{dataProfile ? `${dataProfile.n_samples} 样本 / ${dataProfile.n_unique_designs} 设计` : '—'}
         </StatusBadge>
+        {ragEvidenceMeta && (
+          <StatusBadge tone={ragEvidence.length > 0 ? 'ok' : 'warn'}>
+            RAG 证据：{ragEvidence.length} 条已编译（检索 {ragEvidenceMeta.retrievedHits} / 审核通过 {ragEvidenceMeta.reviewedHits}）
+          </StatusBadge>
+        )}
       </div>
 
       <div className="card">
@@ -266,3 +327,4 @@ export function ModelingPage() {
     </div>
   )
 }
+

@@ -16,7 +16,7 @@ from ultrafast_e2p.domain.evidence import PREFERRED_RANGE_CLAIM_TYPES, EvidenceB
 PRIOR_SPEC_VERSION = "e2p-soft-prior-v1"
 STRENGTH_WEIGHT = {"strong": 1.0, "medium": 0.5, "weak": 0.25}
 
-PREFERRED_RANGE_ROLES = ("recommended_range", "reported_optimum")
+PREFERRED_RANGE_ROLES = ("recommended_range", "reported_optimum", "observed_relation")
 
 
 def compile_prior_spec(bundle: EvidenceBundle) -> dict[str, Any]:

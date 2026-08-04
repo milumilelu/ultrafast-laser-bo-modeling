@@ -5,6 +5,7 @@ import { create } from 'zustand'
 import { computeDataProfile } from '../lib/dataProfile'
 import type {
   DataProfile,
+  Evidence,
   EvidenceCompileResult,
   ExperimentRow,
   ModelPolicyResult,
@@ -30,6 +31,15 @@ interface ScienceStore {
   evidence: EvidenceCompileResult | null
   evidenceLoading: boolean
   evidenceError: string | null
+  /** RAG 检索编译出的 Topic2 Evidence[]（证据篮子，供 compile/policy/BO 使用） */
+  ragEvidence: Evidence[]
+  ragEvidenceMeta: {
+    retrievedHits: number
+    reviewedHits: number
+    evidenceStatus: string
+  } | null
+  ragEvidenceLoading: boolean
+  ragEvidenceError: string | null
   experiments: ExperimentRow[]
   experimentsLoading: boolean
   experimentsError: string | null
@@ -48,6 +58,12 @@ interface ScienceStore {
   setTraining: (value: ModelTrainingResult | null, error?: string | null, loading?: boolean) => void
   setOptimization: (value: OptimizationResult | null, error?: string | null, loading?: boolean) => void
   setEvidence: (value: EvidenceCompileResult | null, error?: string | null, loading?: boolean) => void
+  setRagEvidence: (
+    evidence: Evidence[],
+    meta: { retrievedHits: number; reviewedHits: number; evidenceStatus: string } | null,
+    error?: string | null,
+    loading?: boolean,
+  ) => void
   setExperiments: (
     rows: ExperimentRow[],
     error?: string | null,
@@ -74,6 +90,10 @@ const initialData = {
   evidence: null,
   evidenceLoading: false,
   evidenceError: null,
+  ragEvidence: [],
+  ragEvidenceMeta: null,
+  ragEvidenceLoading: false,
+  ragEvidenceError: null,
   experiments: [] as ExperimentRow[],
   experimentsLoading: false,
   experimentsError: null,
@@ -97,6 +117,8 @@ export const useScienceStore = create<ScienceStore>()((set) => ({
     set({ optimization, optimizationError, optimizationLoading }),
   setEvidence: (evidence, evidenceError = null, evidenceLoading = false) =>
     set({ evidence, evidenceError, evidenceLoading }),
+  setRagEvidence: (ragEvidence, ragEvidenceMeta, ragEvidenceError = null, ragEvidenceLoading = false) =>
+    set({ ragEvidence, ragEvidenceMeta, ragEvidenceError, ragEvidenceLoading }),
   setExperiments: (experiments, experimentsError = null, experimentsLoading = false) => {
     const profile = computeDataProfile(experiments)
     return set({ experiments, experimentsError, experimentsLoading, dataProfile: profile })

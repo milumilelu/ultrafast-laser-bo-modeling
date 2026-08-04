@@ -1,0 +1,157 @@
+"""RAG → EvidenceClaim → Topic2 Evidence[] 转换链（唯一转换入口）。
+
+RAG 负责发现证据（EvidencePack），本转换器用确定性抽取把已审核文献的
+数值观测编译为 Topic2 Evidence[]，供 E2P compile/applicability/BO 消费。
+LLM 不参与数值编译；参数名/单位/范围均来自受控抽取器。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ultrafast_knowledge.rag.metadata_filter import enforce_purpose
+from ultrafast_knowledge.rag.parameter_recommendation import (
+    PARAMETER_SPECS,
+    _source_ref,
+    _text_observations,
+)
+from ultrafast_knowledge.rag.query_service import query_rag
+
+# Agent 抽取参数名 → Topic2 核心参数名（含单位换算）
+PARAMETER_MAPPING = {
+    "pulse_width_fs": ("pulse_width_ps", 1.0 / 1000.0),
+    "laser_power_W": ("laser_power_W", 1.0),
+    "frequency_kHz": ("frequency_kHz", 1.0),
+    "scan_speed_mm_s": ("scan_speed_mm_s", 1.0),
+    "hatch_spacing_um": ("hatch_spacing_um", 1.0),
+    "passes": ("passes", 1.0),
+}
+
+SUPPORTED_TARGETS = {"depth_um", "roughness_um"}
+
+
+def rag_evidence_to_topic2(
+    task_scope: dict[str, Any],
+    query: str | None = None,
+    top_k: int = 8,
+    include_unreviewed_candidates: bool = False,
+) -> dict[str, Any]:
+    """按任务 scope 检索 RAG，抽取参数观测并编译为 Topic2 Evidence[]。"""
+    material = task_scope.get("material")
+    process_type = task_scope.get("process_type") or task_scope.get("geometry_type")
+    target = task_scope.get("target")
+    if target not in SUPPORTED_TARGETS:
+        raise ValueError(f"unsupported target: {target}")
+    filters: dict[str, Any] = {}
+    if material:
+        filters["material"] = material
+    # 工艺/几何只进入查询文本，不做硬过滤：文献语料的 process 元数据覆盖不全，
+    # 语义匹配由查询完成，scope 适用性由下游 E2P compile 逐维判定。
+    pack = query_rag(
+        {
+            "query": query or " ".join(
+                str(item or "") for item in (material, process_type, target)
+            ),
+            "filters": filters,
+            "top_k": top_k,
+            "purpose": "parameter_recommendation",
+            "index_name": "literature_default",
+        }
+    )
+    hits = list(pack.get("hits") or [])
+    reviewed_hits: list[dict[str, Any]] = []
+    unreviewed_hits: list[dict[str, Any]] = []
+    for hit in hits:
+        if enforce_purpose(hit, "parameter_recommendation"):
+            reviewed_hits.append(hit)
+        elif include_unreviewed_candidates:
+            unreviewed_hits.append(hit)
+
+    evidence: list[dict[str, Any]] = []
+    extraction: dict[str, dict[str, Any]] = {}
+    for hit in [*reviewed_hits, *unreviewed_hits]:
+        metadata = hit.get("metadata") if isinstance(hit.get("metadata"), dict) else {}
+        content = str(hit.get("content") or "")
+        for agent_parameter, (topic2_parameter, factor) in PARAMETER_MAPPING.items():
+            spec = PARAMETER_SPECS.get(agent_parameter)
+            if not spec:
+                continue
+            observations = _text_observations(content, agent_parameter, _source_ref(hit))
+            structured = metadata.get("parameter")
+            if isinstance(structured, dict) and agent_parameter in structured:
+                observations.extend(
+                    _text_observations(
+                        f"{spec['aliases'][0]} {structured[agent_parameter]}",
+                        agent_parameter,
+                        _source_ref(hit),
+                    )
+                )
+            for observation in observations:
+                value = observation.get("value")
+                if not isinstance(value, (int, float)):
+                    continue
+                bucket = extraction.setdefault(
+                    topic2_parameter,
+                    {"values": [], "source_refs": [], "unreviewed": False},
+                )
+                bucket["values"].append(float(value) * float(factor))
+                bucket["source_refs"].append(str(observation["source_ref"]))
+                if hit in unreviewed_hits:
+                    bucket["unreviewed"] = True
+
+    for topic2_parameter, bucket in extraction.items():
+        if not bucket["values"]:
+            continue
+        lower, upper = min(bucket["values"]), max(bucket["values"])
+        derived_single = False
+        if lower == upper:
+            # 单一观测：按 ±10% 生成显式标记的推导区间（可追溯，不冒充实测范围）
+            if topic2_parameter == "passes":
+                lower, upper = max(1, int(lower) - 1), int(upper) + 1
+            else:
+                lower, upper = lower * 0.9, upper * 1.1
+            derived_single = True
+        sources = list(dict.fromkeys(bucket["source_refs"]))
+        paper, _chunk = _paper_chunk_from_ref(sources[0])
+        claim: dict[str, Any] = {"lower": lower, "upper": upper}
+        if derived_single:
+            claim["derived"] = True
+            claim["derived_basis"] = "single_observation_plus_minus_10_percent"
+        evidence.append(
+            {
+                "evidence_id": f"RAG-{paper[-12:]}-{topic2_parameter}",
+                "source_type": "literature",
+                "claim_type": "range_preference",
+                "parameter": topic2_parameter,
+                "target": target,
+                "claim": claim,
+                "scope": {
+                    "material": task_scope.get("material"),
+                    "laser_type": task_scope.get("laser_type"),
+                    "geometry_type": task_scope.get("geometry_type"),
+                    "equipment_id": task_scope.get("equipment_id"),
+                    "target": target,
+                },
+                "provenance": {
+                    "source_id": paper,
+                    "review_id": None,
+                },
+                "review_status": "approved" if not bucket["unreviewed"] else "pending",
+                "version": "1",
+            }
+        )
+
+    return {
+        "evidence": evidence,
+        "retrieved_hits": len(hits),
+        "reviewed_hits": len(reviewed_hits),
+        "unreviewed_hits_used": len(unreviewed_hits),
+        "evidence_status": pack.get("evidence_status"),
+        "waterfall": pack.get("retrieval_metadata", {}).get("evidence_waterfall", {}),
+    }
+
+
+def _paper_chunk_from_ref(source_ref: str) -> tuple[str, str]:
+    paper = source_ref.split(":", 1)[0] if ":" in source_ref else source_ref
+    chunk = source_ref.split(":")[1] if source_ref.count(":") >= 1 else "unknown"
+    return paper, chunk

@@ -75,6 +75,29 @@ export const agentApi = {
     return request(config.agentApiUrl, 'POST', '/llm/test', {}, { timeoutMs: 60_000 })
   },
 
+  /** RAG → Topic2 Evidence[]：按任务 scope 检索并把已审核文献数值编译为证据。 */
+  evidenceCandidates(payload: {
+    task_scope: {
+      material: string | null
+      laser_type: string | null
+      geometry_type: string | null
+      equipment_id: string | null
+      target: string | null
+    }
+    query?: string | null
+    top_k?: number
+    include_unreviewed_candidates?: boolean
+  }): Promise<{
+    evidence: Record<string, unknown>[]
+    retrieved_hits: number
+    reviewed_hits: number
+    evidence_status: string
+  }> {
+    return request(config.agentApiUrl, 'POST', '/e2p/evidence-candidates', payload, {
+      timeoutMs: 120_000,
+    })
+  },
+
   createSession(title?: string): Promise<AgentSession> {
     return request(config.agentApiUrl, 'POST', '/chat/sessions', {
       title: title ?? '超快激光工艺智能工作台',

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import type { Evidence } from '../api/types'
 import { agentApi } from '../api/agent'
 import { topic2Api } from '../api/topic2'
 import { ErrorBanner, EmptyState } from '../components/Banners'
@@ -41,7 +42,12 @@ export function OptimizationPage() {
     optimizationError,
     experiments,
     dataProfile,
+    ragEvidence,
+    ragEvidenceMeta,
+    ragEvidenceLoading,
+    ragEvidenceError,
     setOptimization,
+    setRagEvidence,
   } = useScienceStore()
   const { gates, loading } = useScopeExperiments()
   const [bounds, setBounds] = useState<Record<CoreParameter, ParameterBounds> | null>(null)
@@ -147,7 +153,7 @@ export function OptimizationPage() {
     }
     setOptimization(null, null, true)
     topic2Api
-      .recommend({ scope, machine_bounds: { ...bounds }, evidence: [] })
+      .recommend({ scope, machine_bounds: { ...bounds }, evidence: ragEvidence })
       .then((result) => {
         setOptimization(result)
         setActiveRun(result.run_id)
@@ -155,7 +161,42 @@ export function OptimizationPage() {
       .catch((error) =>
         setOptimization(null, error instanceof Error ? error.message : '优化失败'),
       )
-  }, [context, boundsInitialized, bounds, gates, setOptimization, setActiveRun])
+  }, [context, boundsInitialized, bounds, gates, ragEvidence, setOptimization, setActiveRun])
+
+  const retrieveEvidence = useCallback(() => {
+    let scope
+    try {
+      scope = taskContextToScope(context)
+    } catch (error) {
+      setRagEvidence([], null, error instanceof Error ? error.message : '任务不完整')
+      return
+    }
+    setRagEvidence([], null, null, true)
+    agentApi
+      .evidenceCandidates({
+        task_scope: {
+          material: scope.material,
+          laser_type: scope.laser_type,
+          geometry_type: scope.geometry_type,
+          equipment_id: scope.equipment_id,
+          target: scope.target,
+        },
+        top_k: 8,
+      })
+      .then((result) => {
+        setRagEvidence(
+          result.evidence as unknown as Evidence[],
+          {
+            retrievedHits: result.retrieved_hits,
+            reviewedHits: result.reviewed_hits,
+            evidenceStatus: result.evidence_status,
+          },
+        )
+      })
+      .catch((error) =>
+        setRagEvidence([], null, error instanceof Error ? error.message : '证据检索失败'),
+      )
+  }, [context, setRagEvidence])
 
   useEffect(() => {
     if (optimization) {
@@ -180,6 +221,7 @@ export function OptimizationPage() {
 
       <ErrorBanner message={optimizationError} />
       {machineBoundsError && <ErrorBanner message={machineBoundsError} />}
+      {ragEvidenceError && <ErrorBanner message={ragEvidenceError} />}
 
       <div className="card">
         <div className="card-title">优化配置</div>
@@ -248,6 +290,20 @@ export function OptimizationPage() {
         )}
         <div className="row" style={{ marginTop: 12 }}>
           <button
+            className="btn"
+            onClick={retrieveEvidence}
+            disabled={ragEvidenceLoading || loading || !gates?.optimization}
+            title="从已审核文献语料检索并编译 Evidence（不依赖 LLM）"
+          >
+            {ragEvidenceLoading ? (
+              <>
+                <span className="spinner" /> 检索中…
+              </>
+            ) : (
+              '检索证据（RAG→E2P）'
+            )}
+          </button>
+          <button
             className="btn primary"
             onClick={runOptimization}
             disabled={optimizationLoading || loading || !gates?.optimization}
@@ -261,6 +317,11 @@ export function OptimizationPage() {
               '执行工艺优化（Vanilla + E2P）'
             )}
           </button>
+          {ragEvidenceMeta && (
+            <StatusBadge tone={ragEvidence.length > 0 ? 'ok' : 'warn'}>
+              E2P 证据：{ragEvidence.length} 条（检索 {ragEvidenceMeta.retrievedHits} / 审核通过 {ragEvidenceMeta.reviewedHits}）
+            </StatusBadge>
+          )}
         </div>
       </div>
 
@@ -277,3 +338,4 @@ export function OptimizationPage() {
     </div>
   )
 }
+

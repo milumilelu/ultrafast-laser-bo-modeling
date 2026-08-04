@@ -1,86 +1,143 @@
 {
-  "applicability_results": [],
-  "candidate_models": [
-    "RSM",
-    "GPR",
-    "RandomForest",
-    "HistGradientBoosting"
+  "applicability_results": [
+    {
+      "equipment_match": true,
+      "evidence_id": "RAG-9d4529c643a3-frequency_kHz",
+      "geometry_match": true,
+      "laser_type_match": true,
+      "material_match": true,
+      "target_match": true,
+      "transfer_level": "strong"
+    }
   ],
+  "candidate_models": [
+    "GPR"
+  ],
+  "conflict_report": {
+    "claims": [
+      {
+        "claim_id": "RAG-9d4529c643a3-frequency_kHz",
+        "level": "uncertain",
+        "multiplier": 0.5,
+        "n_observations": 120,
+        "parameter": "frequency_kHz",
+        "spearman_rho": 0.14527339432604824
+      }
+    ],
+    "overall": "uncertain",
+    "status": "assessed"
+  },
   "database_schema_version": "topic2-db-v1",
   "dataset_hash": "7ba1ae7a15f8263fe9616d569c592733d7a845ca6cc5444b5578b6d5167c7ec5",
   "dataset_version": "ds-7ba1ae7a15f8",
-  "evidence_accepted": [],
-  "evidence_candidates": [],
+  "evidence_accepted": [
+    "RAG-9d4529c643a3-frequency_kHz"
+  ],
+  "evidence_candidates": [
+    "RAG-9d4529c643a3-frequency_kHz"
+  ],
   "evidence_rejected": [],
-  "evidence_versions": [],
-  "model_policy": {
-    "candidate_models": [
-      "RSM",
-      "GPR",
-      "RandomForest",
-      "HistGradientBoosting"
-    ],
-    "final_selection_rule": "Group-CV by RMSE, then MAE; policy does not select the final model",
-    "model_policy_version": "e2p-model-policy-v1",
-    "preferred_models": [
-      "RandomForest",
-      "HistGradientBoosting",
-      "GPR"
-    ],
-    "reason_codes": [
-      "low_dimensional_continuous_input",
-      "bo_downstream",
-      "moderate_or_large_sample"
-    ],
-    "requirements": {
-      "interpretability_preferred": false,
-      "uncertainty_required": true
-    },
-    "scope": {
-      "equipment_id": "eq_9f89ba257c0a8f9f",
-      "geometry_type": "rectangular_groove",
-      "laser_type": "fs",
-      "material_id": "SiC",
-      "target_metric": "roughness_um"
-    }
-  },
+  "evidence_versions": [
+    "1"
+  ],
   "model_policy_version": "e2p-model-policy-v1",
-  "model_version": null,
-  "n_samples": 0,
-  "n_unique_designs": 0,
+  "model_version": "topic2-model-core-v1",
+  "n_samples": 120,
+  "n_unique_designs": 120,
   "observation_feedback": null,
-  "optimization_config": {},
-  "optimization_method": null,
+  "optimization_config": {
+    "alpha": 0.1,
+    "beta": 2.0,
+    "lambda_0": 0.2,
+    "n_candidates": 200,
+    "random_seed": 42
+  },
+  "optimization_method": "GaussianProcess+UCB+E2PSoftPrior",
   "prior_spec_version": "e2p-soft-prior-v1",
-  "recommended_parameters": null,
-  "run_id": "policy-42e8ef808f284b3395ad721fd247772c",
+  "recommended_parameters": {
+    "frequency_kHz": 194.42163236007153,
+    "hatch_spacing_um": 7.510651373093325,
+    "passes": 4,
+    "pulse_width_ps": 1.0028869874393969,
+    "scan_speed_mm_s": 39.029190267798725
+  },
+  "run_id": "bo-bfc6b2f947e943bfa2bd9f7b7fe2fb96",
   "runtime": {
     "configuration": {
-      "data_profile": {
-        "batch_count": 15,
-        "coverage_score": null,
-        "equipment_count": 3,
-        "missing_rate": 0.0,
-        "n_features": 5,
-        "n_samples": 558,
-        "n_unique_designs": 555,
-        "replicate_ratio": 0.9946236559139785
+      "alpha": null,
+      "beta": null,
+      "effective_alpha": 0.1,
+      "effective_beta": 2.0,
+      "effective_lambda_0": 0.2,
+      "effective_n_candidates": 200,
+      "effective_random_seed": 42,
+      "evidence": [
+        {
+          "claim": {
+            "derived": true,
+            "derived_basis": "single_observation_plus_minus_10_percent",
+            "lower": 180.0,
+            "upper": 220.00000000000003
+          },
+          "claim_type": "range_preference",
+          "evidence_id": "RAG-9d4529c643a3-frequency_kHz",
+          "parameter": "frequency_kHz",
+          "provenance": {
+            "review_id": null,
+            "source_id": "paper_406c9d4529c643a3"
+          },
+          "review_status": "approved",
+          "scope": {
+            "equipment_id": "EQ-REAL",
+            "geometry_type": "rectangular_groove",
+            "laser_type": "fs",
+            "material": "SiC",
+            "target": "depth_um"
+          },
+          "source_type": "literature",
+          "target": "depth_um",
+          "version": "1"
+        }
+      ],
+      "lambda_0": null,
+      "machine_bounds": {
+        "frequency_kHz": {
+          "lower": 2.0,
+          "upper": 200.0
+        },
+        "hatch_spacing_um": {
+          "lower": 2.0,
+          "upper": 8.0
+        },
+        "passes": {
+          "lower": 1.0,
+          "upper": 5.0
+        },
+        "pulse_width_ps": {
+          "lower": 0.223,
+          "upper": 2.0
+        },
+        "scan_speed_mm_s": {
+          "lower": 20.0,
+          "upper": 80.0
+        }
       },
-      "evidence": [],
+      "n_candidates": 200,
+      "random_seed": 42,
       "scope": {
-        "equipment_id": "eq_9f89ba257c0a8f9f",
+        "equipment_id": "EQ-REAL",
         "geometry_type": "rectangular_groove",
         "laser_id": null,
         "laser_type": "fs",
         "machine_id": null,
         "material": "SiC",
-        "target": "roughness_um"
+        "target": "depth_um"
       }
     },
-    "configuration_hash": "67272edb41d37f02dbef815f17765a2d6e18b1e93e2a5fdf5026baa5ed182de6",
-    "git_commit": "e168f2af335848cb97c9c10895e3865a24e96df7",
+    "configuration_hash": "5607a94b067a484540a5e910a84fda56dab9c106c18d513e0d74b971205382b1",
+    "git_commit": "d4a1a8d917e9a69387d2fa58474162efa0ecb2d7",
     "git_dirty": true,
-    "git_status_hash": "b26685f2a31d31ebf3b86dc168523d508f646df769c76f873d4caab3c7994119",
+    "git_status_hash": "6bbfa1ba0412b97ead27c9b1c8442e11a83616c46c1235d7f8c0db449e05704c",
     "package_versions": {
       "fastapi": "0.141.1",
       "numpy": "2.3.5",
@@ -92,16 +149,16 @@
     "seed": 42
   },
   "scope": {
-    "equipment_id": "eq_9f89ba257c0a8f9f",
+    "equipment_id": "EQ-REAL",
     "geometry_type": "rectangular_groove",
     "laser_id": null,
     "laser_type": "fs",
     "machine_id": null,
     "material": "SiC",
-    "target": "roughness_um"
+    "target": "depth_um"
   },
-  "selected_model": null,
-  "task_id": "task-12d2669008f7",
-  "timestamp": "2026-08-04T05:50:11.047278+00:00",
+  "selected_model": "GPR",
+  "task_id": "task-52fdaec15ae3",
+  "timestamp": "2026-08-04T06:41:26.771140+00:00",
   "validation_metrics": {}
 }
