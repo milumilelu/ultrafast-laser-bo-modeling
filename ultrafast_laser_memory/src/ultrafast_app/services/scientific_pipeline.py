@@ -1,7 +1,8 @@
 """Scientific Analysis 编排（Composition Root）。
 
-文档 §9、§48：LLM 科学精读强制真实 LLM —— 不提供确定性 mock 降级。
-无 LLM 配置时 analyze 明确报错（错误信息指引配置），绝不伪造结构化知识。
+执行链：Map（单 Source 单次 LLM，并发 3~4，可缓存）→ Deterministic Validation
+→ Coverage Check → Reduce（只读结构化结果）→ Selective Critic（按需取证）。
+LLM 科学精读强制真实 LLM —— 不提供确定性 mock 降级；无 LLM 配置时明确报错。
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import uuid
 from typing import Any
 
 from ultrafast_knowledge.corpus.schemas import EvidenceCorpusPack
-from ultrafast_knowledge.scientific.llm_analyst import LLMScientificAnalyst
 from ultrafast_knowledge.scientific.schemas import (
     ScientificKnowledgeCandidate,
     ScientificKnowledgePack,
@@ -20,6 +20,11 @@ from ultrafast_knowledge.scientific.schemas import (
 from ultrafast_knowledge.scientific.validator import (
     DeterministicScientificValidator,
     default_source_checker,
+)
+from ultrafast_knowledge.scientific_analysis.cache import SQLiteSourceAnalysisCache
+from ultrafast_knowledge.scientific_analysis.service import (
+    PipelineConfig,
+    ScientificKnowledgeService,
 )
 from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.db.session import get_connection
@@ -47,7 +52,13 @@ def build_llm_client() -> Any:
 
 
 class ScientificAnalysisService:
-    def __init__(self, client: Any | None = None, connection: Any = None):
+    def __init__(
+        self,
+        client: Any | None = None,
+        connection: Any = None,
+        *,
+        level: str = "E2P_STRICT",
+    ):
         self.connection = connection or get_connection
         self.validator = DeterministicScientificValidator(
             source_checker=default_source_checker(self.connection)
@@ -59,10 +70,17 @@ class ScientificAnalysisService:
                 "LLM 未配置或 Key 不可用：科学精读需要真实 LLM（Agent 侧边栏 → 配置 → 保存并测试连接）。"
             )
         self.client = client
-        self.analyst = LLMScientificAnalyst(self.client)
+        self.level = level
+        self.pipeline = ScientificKnowledgeService(
+            client,
+            config=PipelineConfig(level=level),
+            cache=SQLiteSourceAnalysisCache(self.connection),
+            validator=self.validator,
+        )
 
-    def analyze(self, pack: EvidenceCorpusPack) -> ScientificKnowledgePack:
-        return self.analyst.analyze(pack)
+    def analyze(self, pack: EvidenceCorpusPack) -> dict[str, Any]:
+        """完整执行链（Map → Validate → Coverage → Reduce → Selective Critic）。"""
+        return self.pipeline.analyze(pack)
 
     def validate(self, knowledge: ScientificKnowledgePack) -> ValidationResult:
         return self.validator.validate(knowledge)
@@ -150,7 +168,7 @@ class ScientificAnalysisService:
             "persisted_candidate_ids": persisted,
             "review_ids": review_ids,
             "rejected_candidate_ids": validation.rejected_candidates,
-            "llm_model": self.analyst.model,
+            "llm_model": self.pipeline.model,
         }
 
     @staticmethod

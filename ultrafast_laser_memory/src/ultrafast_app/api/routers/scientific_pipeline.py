@@ -87,12 +87,12 @@ def analyze_corpus(request: AnalyzeRequest) -> dict[str, Any]:
             },
         ) from exc
     try:
-        knowledge = service.analyze(request.corpus_pack)
+        result = service.analyze(request.corpus_pack)
     except ValueError as exc:
         raise HTTPException(
             400, detail={"code": "analysis_failed", "message": str(exc)}
         ) from exc
-    return knowledge.model_dump(mode="json")
+    return result
 
 
 @router.post("/scientific-analysis/validate")
