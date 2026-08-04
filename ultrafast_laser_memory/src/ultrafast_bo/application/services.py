@@ -149,10 +149,20 @@ class OfflineModelingService:
                 name: candidates[:, idx] for idx, name in enumerate(feature_names)
             }
             prior_score = log_prior_score(candidate_map, search_prior)
+            # 数据衰减基于独立参数组合数（DataProfile.n_unique_designs），
+            # 而不是有效行数：重复实验不增加参数空间的探索程度。
+            n_unique_designs = len(
+                {
+                    tuple(sorted(sample.x_parameters.items()))
+                    for sample in model_rows
+                }
+            )
+            if task_spec.get("n_unique_designs") is not None:
+                n_unique_designs = int(task_spec["n_unique_designs"])
             lambda_t = decayed_evidence_weight(
                 float(task_spec.get("prior_lambda_0", 0.2)),
                 float(task_spec.get("prior_alpha", 0.1)),
-                len(model_rows),
+                n_unique_designs,
             )
             score = _normalize_vector(score) + lambda_t * prior_score
         selected_index = int(np.argmax(score))
@@ -471,10 +481,7 @@ def _apply_approved_priors(
     bounds: dict[str, list[float]],
     priors: Iterable[dict[str, Any]],
 ) -> tuple[dict[str, list[float]], list[str], list[dict[str, Any]]]:
-    """兼容占位：机器边界不受 prior 收缩，直接返回机器边界副本。
-
-    （正式路径使用 _compile_prior_spec 生成 soft search prior。）
-    """
+    """兼容占位：机器边界不受 prior 收缩，直接返回机器边界副本。"""
     return (
         {name: list(value) for name, value in bounds.items()},
         [],
@@ -486,77 +493,14 @@ def _compile_prior_spec(
     bounds: dict[str, list[float]],
     priors: Iterable[dict[str, Any]],
 ) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
-    """approved prior → E2P soft search prior。
+    """委托 E2P 唯一 Prior authority：本模块不再自行编译知识。
 
-    只编译与机器边界有交集的区间偏好；先验只影响候选排序，
-    绝不删除合法机器空间（与 E2P Soft Prior 原则一致）。
+    知识→先验（approved prior / EvidenceBundle / review_status）全部属于
+    ultrafast_e2p；BO 只消费 PriorSpec。
     """
-    from ultrafast_e2p.application.soft_prior import PRIOR_SPEC_VERSION
+    from ultrafast_e2p.application.prior_compiler import compile_from_approved_priors
 
-    preferences = []
-    approval_ids: list[str] = []
-    trace: list[dict[str, Any]] = []
-    for prior in priors:
-        approval_id = prior.get("approval_id")
-        parameter = prior.get("parameter_name")
-        if not approval_id:
-            trace.append({"step": "knowledge_prior", "status": "ignored_unapproved"})
-            continue
-        if parameter not in bounds:
-            trace.append(
-                {
-                    "step": "knowledge_prior",
-                    "status": "ignored_unknown_parameter",
-                    "approval_id": approval_id,
-                }
-            )
-            continue
-        try:
-            lower = float(prior["lower_bound"])
-            upper = float(prior["upper_bound"])
-        except (KeyError, TypeError, ValueError):
-            trace.append(
-                {"step": "knowledge_prior", "status": "ignored_invalid", "approval_id": approval_id}
-            )
-            continue
-        machine_lower, machine_upper = bounds[parameter]
-        intersection = [max(machine_lower, lower), min(machine_upper, upper)]
-        if intersection[0] > intersection[1]:
-            trace.append(
-                {
-                    "step": "knowledge_prior",
-                    "status": "ignored_outside_machine_bounds",
-                    "approval_id": approval_id,
-                    "parameter": parameter,
-                }
-            )
-            continue
-        preferences.append(
-            {
-                "claim_id": str(approval_id),
-                "parameter": parameter,
-                "lower": float(intersection[0]),
-                "upper": float(intersection[1]),
-                "strength": "strong",
-                "fixed_weight": 1.0,
-                "semantic_role": "approved_prior",
-            }
-        )
-        approval_ids.append(str(approval_id))
-        trace.append(
-            {
-                "step": "knowledge_prior",
-                "status": "applied_soft",
-                "approval_id": approval_id,
-                "parameter": parameter,
-                "intersection": intersection,
-            }
-        )
-    prior_spec = {
-        "prior_spec_version": PRIOR_SPEC_VERSION,
-        "range_preferences": preferences,
-    }
-    return prior_spec, approval_ids, trace
+    return compile_from_approved_priors(bounds, list(priors))
 
 
 def _normalize_vector(values: np.ndarray) -> np.ndarray:

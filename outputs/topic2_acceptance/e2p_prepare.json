@@ -1,0 +1,71 @@
+{
+  "applicability": [
+    {
+      "equipment_match": true,
+      "evidence_id": "E-001",
+      "geometry_match": true,
+      "laser_type_match": true,
+      "material_match": true,
+      "target_match": true,
+      "transfer_level": "strong"
+    }
+  ],
+  "conflict_state": {
+    "status": "no_observations"
+  },
+  "dataset_version": "ds-7ba1ae7a15f8",
+  "e2p_run_id": "e2p-8d7bec27b91b47d48635a7528546ce18",
+  "evidence": {
+    "accepted": [
+      "E-001"
+    ],
+    "candidates": [
+      "E-001"
+    ],
+    "rejected": []
+  },
+  "model_policy": {
+    "candidate_models": [
+      "RSM",
+      "GPR",
+      "RandomForest",
+      "HistGradientBoosting"
+    ],
+    "final_selection_rule": "Group-CV by RMSE, then MAE; policy does not select the final model",
+    "model_policy_version": "e2p-model-policy-v1",
+    "preferred_models": [
+      "GPR",
+      "RSM"
+    ],
+    "reason_codes": [
+      "low_dimensional_continuous_input",
+      "bo_downstream",
+      "small_sample"
+    ],
+    "requirements": {
+      "interpretability_preferred": false,
+      "uncertainty_required": true
+    },
+    "scope": {
+      "equipment_id": "EQ-TEST-FS",
+      "geometry_type": "rectangular_groove",
+      "laser_type": "fs",
+      "material_id": "SiC",
+      "target_metric": "depth_um"
+    }
+  },
+  "prior_spec": {
+    "prior_spec_version": "e2p-soft-prior-v1",
+    "range_preferences": [
+      {
+        "evidence_id": "E-001",
+        "fixed_weight": 1.0,
+        "lower": 5.0,
+        "parameter": "frequency_kHz",
+        "semantic_role": "recommended_range",
+        "strength": "strong",
+        "upper": 20.0
+      }
+    ]
+  }
+}

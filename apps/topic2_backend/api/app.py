@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from apps.topic2_backend.service import Topic2Service
 from apps.topic2_backend.settings import Settings
 from packages.process_contracts.schemas import (
+    E2PPrepareRequest,
     EvidenceCompileRequest,
     ExperimentImportRequest,
     ModelPolicyRequest,
@@ -140,6 +141,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/v1/e2p/evidence/compile")
     def evidence_compile(request: EvidenceCompileRequest):
         return service.compile_evidence(request)
+
+    @app.post("/api/v1/e2p/prepare")
+    def e2p_prepare(request: E2PPrepareRequest):
+        return service.e2p_prepare(request)
 
     @app.post("/api/v1/e2p/model-policy")
     def model_policy(request: ModelPolicyRequest):

@@ -33,6 +33,7 @@ def assess_applicability(
     incompatible = any(
         getattr(report, key) is False
         for key in (
+            "material_match",
             "laser_type_match",
             "process_type_match",
             "geometry_match",

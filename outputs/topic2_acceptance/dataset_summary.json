@@ -1,9 +1,9 @@
 {
-  "created_at": "2026-08-03 03:27:47",
-  "dataset_hash": "c078181ae86d10ff60a7c37e123e8ef1379c62d1fbe20947d5f1f37436a27451",
-  "dataset_version": "topic2-fixture-v1",
-  "experiment_count": 18,
-  "fs_record_count": 10,
+  "created_at": "2026-08-04 01:23:24",
+  "dataset_hash": "7ba1ae7a15f8263fe9616d569c592733d7a845ca6cc5444b5578b6d5167c7ec5",
+  "dataset_version": "ds-7ba1ae7a15f8",
+  "experiment_count": 558,
+  "fs_record_count": 550,
   "material_count": 7,
   "materials": [
     "AlSiC",
@@ -14,11 +14,11 @@
     "Ti6Al4V",
     "ZrO2"
   ],
-  "model_count": 0,
-  "n_samples": 18,
+  "model_count": 3,
+  "n_samples": 558,
   "ps_record_count": 8,
-  "recommendation_count": 0,
+  "recommendation_count": 9,
   "schema_version": "topic2-db-v1",
   "synthetic_material_count": 7,
-  "verified_material_count": 0
+  "verified_material_count": 5
 }

@@ -2,7 +2,7 @@
   "applicability_results": [
     {
       "equipment_match": true,
-      "evidence_id": "E-SYNTHETIC-ACCEPTANCE-001",
+      "evidence_id": "E-001",
       "geometry_match": true,
       "laser_type_match": true,
       "material_match": true,
@@ -13,14 +13,28 @@
   "candidate_models": [
     "GPR"
   ],
+  "conflict_report": {
+    "claims": [
+      {
+        "claim_id": "E-001",
+        "level": "insufficient_data",
+        "multiplier": 1.0,
+        "n_observations": 7,
+        "parameter": "frequency_kHz",
+        "spearman_rho": null
+      }
+    ],
+    "overall": "compatible",
+    "status": "assessed"
+  },
   "database_schema_version": "topic2-db-v1",
-  "dataset_hash": "c078181ae86d10ff60a7c37e123e8ef1379c62d1fbe20947d5f1f37436a27451",
-  "dataset_version": "topic2-fixture-v1",
+  "dataset_hash": "7ba1ae7a15f8263fe9616d569c592733d7a845ca6cc5444b5578b6d5167c7ec5",
+  "dataset_version": "ds-7ba1ae7a15f8",
   "evidence_accepted": [
-    "E-SYNTHETIC-ACCEPTANCE-001"
+    "E-001"
   ],
   "evidence_candidates": [
-    "E-SYNTHETIC-ACCEPTANCE-001"
+    "E-001"
   ],
   "evidence_rejected": [],
   "evidence_versions": [
@@ -35,27 +49,27 @@
     "alpha": 0.1,
     "beta": 2.0,
     "lambda_0": 0.2,
-    "n_candidates": 1000,
+    "n_candidates": 200,
     "random_seed": 42
   },
   "optimization_method": "GaussianProcess+UCB+E2PSoftPrior",
   "prior_spec_version": "e2p-soft-prior-v1",
   "recommended_parameters": {
-    "frequency_kHz": 5.536469916685803,
-    "hatch_spacing_um": 7.746160448092539,
+    "frequency_kHz": 12.569622660180727,
+    "hatch_spacing_um": 2.7153051571864677,
     "passes": 5,
-    "pulse_width_ps": 1.777120023523351,
-    "scan_speed_mm_s": 59.335648121317234
+    "pulse_width_ps": 1.7394972611975312,
+    "scan_speed_mm_s": 78.75347802243678
   },
-  "run_id": "bo-6267eb9068d244b2833c42b5fc5c5b58",
+  "run_id": "bo-dde98e16b3a3475f98e7c564245cf8c3",
   "runtime": {
     "configuration": {
-      "alpha": 0.1,
-      "beta": 2.0,
+      "alpha": null,
+      "beta": null,
       "effective_alpha": 0.1,
       "effective_beta": 2.0,
       "effective_lambda_0": 0.2,
-      "effective_n_candidates": 1000,
+      "effective_n_candidates": 200,
       "effective_random_seed": 42,
       "evidence": [
         {
@@ -64,11 +78,11 @@
             "upper": 20.0
           },
           "claim_type": "range_preference",
-          "evidence_id": "E-SYNTHETIC-ACCEPTANCE-001",
+          "evidence_id": "E-001",
           "parameter": "frequency_kHz",
           "provenance": {
-            "review_id": "REV-SYNTHETIC-TEST-001",
-            "source_id": "SYNTHETIC-SOFTWARE-ACCEPTANCE"
+            "review_id": "REV-9",
+            "source_id": "PAPER-042"
           },
           "review_status": "approved",
           "scope": {
@@ -78,12 +92,12 @@
             "material": "SiC",
             "target": "depth_um"
           },
-          "source_type": "process_prior",
+          "source_type": "literature",
           "target": "depth_um",
           "version": "1"
         }
       ],
-      "lambda_0": 0.2,
+      "lambda_0": null,
       "machine_bounds": {
         "frequency_kHz": {
           "lower": 2.0,
@@ -106,22 +120,22 @@
           "upper": 80.0
         }
       },
-      "n_candidates": 1000,
+      "n_candidates": 200,
       "random_seed": 42,
       "scope": {
         "equipment_id": "EQ-TEST-FS",
         "geometry_type": "rectangular_groove",
-        "laser_id": "LASER-TEST-FS",
+        "laser_id": null,
         "laser_type": "fs",
-        "machine_id": "MACHINE-TEST-A",
+        "machine_id": null,
         "material": "SiC",
         "target": "depth_um"
       }
     },
-    "configuration_hash": "e48b38e510e4bfd104b77b82c7926ff74acbf15592ba8eb79e83a4c0ca65878a",
-    "git_commit": "f641b834e2ce829e2aacfb0a3c70b36ca00973bf",
-    "git_dirty": false,
-    "git_status_hash": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+    "configuration_hash": "6a07e962ac0f17f3c630a62158332837557d203b93b1267b38c72fb8a3560b6f",
+    "git_commit": "7eda811554c5d8859c5ae36ccad90747a99b03c3",
+    "git_dirty": true,
+    "git_status_hash": "58c62092c9447cc2a9dee3f311f9c6e7d99d826243a5e13cfcd7fcf9020b05ca",
     "package_versions": {
       "fastapi": "0.141.1",
       "numpy": "2.3.5",
@@ -135,14 +149,14 @@
   "scope": {
     "equipment_id": "EQ-TEST-FS",
     "geometry_type": "rectangular_groove",
-    "laser_id": "LASER-TEST-FS",
+    "laser_id": null,
     "laser_type": "fs",
-    "machine_id": "MACHINE-TEST-A",
+    "machine_id": null,
     "material": "SiC",
     "target": "depth_um"
   },
   "selected_model": "GPR",
-  "task_id": "task-171c9a705131",
-  "timestamp": "2026-08-03T03:27:51.759828+00:00",
+  "task_id": "task-3aa6a775d51b",
+  "timestamp": "2026-08-04T02:00:56.963841+00:00",
   "validation_metrics": {}
 }

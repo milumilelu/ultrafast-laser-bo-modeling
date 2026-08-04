@@ -11,6 +11,10 @@ import joblib
 import pandas as pd
 
 from apps.topic2_backend.settings import ROOT, Settings
+from packages.e2p.application.conflict import (
+    apply_conflict_multiplier,
+    compile_conflict_report,
+)
 from packages.e2p.application.evidence_compiler import compile_evidence
 from packages.e2p.application.model_policy import (
     MODEL_POLICY_VERSION,
@@ -25,6 +29,7 @@ from packages.e2p.application.traceability import (
 from packages.parameter_identification import identify_parameters
 from packages.process_contracts.schemas import (
     CORE_PARAMETER_NAMES,
+    E2PPrepareRequest,
     EvidenceCompileRequest,
     ExperimentImportRequest,
     ModelPolicyRequest,
@@ -214,6 +219,58 @@ class Topic2Service:
         self._export_json("run_manifest.json", manifest, run_id)
         return payload
 
+    def e2p_prepare(self, request: E2PPrepareRequest) -> dict[str, Any]:
+        """E2P 唯一入口：EvidenceBundle + Applicability + ModelPolicy + PriorSpec。
+
+        Prepare → Execute → Observe → Update；本调用持久化 e2p_run 供追溯。
+        """
+        bundle = compile_evidence(request.scope, request.evidence)
+        policy = decide_model_policy(
+            request.scope,
+            request.data_profile,
+            bundle,
+            list(self.settings.candidate_models),
+        )
+        prior_spec = compile_prior_spec(bundle)
+        run_id = new_run_id("e2p")
+        rows = self._rows_for_scope(request.scope)
+        manifest = self._base_manifest(
+            run_id,
+            request.scope,
+            rows,
+            self.settings.random_seed,
+            request.model_dump(mode="json"),
+        )
+        manifest.update(
+            {
+                "evidence_candidates": [item.evidence_id for item in bundle.candidates],
+                "evidence_accepted": [item.evidence_id for item in bundle.accepted],
+                "evidence_rejected": bundle.rejected,
+                "evidence_versions": [item.version for item in bundle.accepted],
+                "applicability_results": bundle.applicability_results,
+                "model_policy": policy,
+                "prior_spec": prior_spec,
+                "conflict_state": {"status": "no_observations"},
+            }
+        )
+        self.repository.save_run(run_id, manifest["task_id"], "e2p_prepare", manifest)
+        payload = {
+            "e2p_run_id": run_id,
+            "dataset_version": manifest["dataset_version"],
+            "evidence": {
+                "candidates": [item.evidence_id for item in bundle.candidates],
+                "accepted": [item.evidence_id for item in bundle.accepted],
+                "rejected": bundle.rejected,
+            },
+            "applicability": bundle.applicability_results,
+            "model_policy": policy,
+            "prior_spec": prior_spec,
+            "conflict_state": {"status": "no_observations"},
+        }
+        self._export_json("e2p_prepare.json", payload, run_id)
+        self._export_json("run_manifest.json", manifest, run_id)
+        return payload
+
     def train_model(
         self, request: ModelTrainRequest, persist: bool = True
     ) -> dict[str, Any]:
@@ -324,6 +381,14 @@ class Topic2Service:
         profile = build_data_profile(frame.to_dict("records"))
         bundle = compile_evidence(request.scope, request.evidence)
         prior_spec = compile_prior_spec(bundle)
+        # Prior–Data Conflict：训练行即观测，检查证据是否被目标数据否定。
+        conflict_report = compile_conflict_report(
+            prior_spec,
+            frame.to_dict("records"),
+            request.scope.target,
+            lower_is_better=request.scope.target == "roughness_um",
+        )
+        prior_spec = apply_conflict_multiplier(prior_spec, conflict_report)
         random_seed = (
             request.random_seed
             if request.random_seed is not None
@@ -374,6 +439,7 @@ class Topic2Service:
                 "evidence_rejected": bundle.rejected,
                 "evidence_versions": [item.version for item in bundle.accepted],
                 "applicability_results": bundle.applicability_results,
+                "conflict_report": conflict_report,
                 "optimization_method": optimization["optimization_method"],
                 "optimization_config": {
                     "beta": beta,
@@ -389,6 +455,7 @@ class Topic2Service:
         payload = {
             "run_id": run_id,
             "recommendation_id": recommendation_id,
+            "conflict_report": conflict_report,
             **optimization,
         }
         self.repository.save_recommendation(recommendation_id, run_id, None, payload)

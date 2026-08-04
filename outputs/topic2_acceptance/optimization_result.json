@@ -2,8 +2,22 @@
   "acquisition": {
     "lambda_t": 0.11764705882352941,
     "log_prior": 0.0,
-    "normalized_ucb": 0.8940577855339961,
-    "score": 0.8940577855339961
+    "normalized_ucb": 0.9975498113936568,
+    "score": 0.9975498113936568
+  },
+  "conflict_report": {
+    "claims": [
+      {
+        "claim_id": "E-001",
+        "level": "insufficient_data",
+        "multiplier": 1.0,
+        "n_observations": 7,
+        "parameter": "frequency_kHz",
+        "spearman_rho": null
+      }
+    ],
+    "overall": "compatible",
+    "status": "assessed"
   },
   "machine_bounds": {
     "frequency_kHz": {
@@ -29,37 +43,39 @@
   },
   "optimization_method": "GaussianProcess+UCB+E2PSoftPrior",
   "prediction": {
-    "mean": 22.171722162216156,
-    "std": 1.3883716229428151
+    "mean": 20.31058538013593,
+    "std": 2.8227795602545496
   },
   "prior_spec": {
     "prior_spec_version": "e2p-soft-prior-v1",
     "range_preferences": [
       {
-        "evidence_id": "E-SYNTHETIC-ACCEPTANCE-001",
+        "conflict_multiplier": 1.0,
+        "evidence_id": "E-001",
         "fixed_weight": 1.0,
         "lower": 5.0,
         "parameter": "frequency_kHz",
+        "semantic_role": "recommended_range",
         "strength": "strong",
         "upper": 20.0
       }
     ]
   },
   "recommendation_changed_by_evidence": true,
-  "recommendation_id": "recommendation-eb38e66083ab50b7",
+  "recommendation_id": "recommendation-e15f8bcf630512b9",
   "recommended_parameters": {
-    "frequency_kHz": 5.536469916685803,
-    "hatch_spacing_um": 7.746160448092539,
+    "frequency_kHz": 12.569622660180727,
+    "hatch_spacing_um": 2.7153051571864677,
     "passes": 5,
-    "pulse_width_ps": 1.777120023523351,
-    "scan_speed_mm_s": 59.335648121317234
+    "pulse_width_ps": 1.7394972611975312,
+    "scan_speed_mm_s": 78.75347802243678
   },
-  "run_id": "bo-6267eb9068d244b2833c42b5fc5c5b58",
+  "run_id": "bo-dde98e16b3a3475f98e7c564245cf8c3",
   "vanilla_recommended_parameters": {
-    "frequency_kHz": 198.42431709455488,
-    "hatch_spacing_um": 2.151229682756973,
+    "frequency_kHz": 41.55557902869141,
+    "hatch_spacing_um": 2.5426443619047965,
     "passes": 5,
-    "pulse_width_ps": 1.2672444047597944,
-    "scan_speed_mm_s": 74.51706635090072
+    "pulse_width_ps": 1.3671483183833408,
+    "scan_speed_mm_s": 79.58507491583039
   }
 }

@@ -162,6 +162,12 @@ class ModelPolicyRequest(StrictModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
+class E2PPrepareRequest(StrictModel):
+    scope: TaskScope
+    data_profile: DataProfile
+    evidence: list[Evidence] = Field(default_factory=list)
+
+
 class ModelTrainRequest(StrictModel):
     scope: TaskScope
     candidate_models: (
