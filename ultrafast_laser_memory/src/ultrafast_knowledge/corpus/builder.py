@@ -160,7 +160,7 @@ class ScientificCorpusBuilder:
             with self.connection() as conn:
                 rows = conn.execute(
                     "SELECT paper_id, section_type, page_start, text "
-                    "FROM literature_section WHERE paper_id IN ({}) AND active=1".format(
+                    "FROM literature_section WHERE paper_id IN ({})".format(
                         ",".join("?" * len(paper_ids))
                     ),
                     paper_ids,
