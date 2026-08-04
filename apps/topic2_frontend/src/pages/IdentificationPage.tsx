@@ -10,6 +10,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { effectClass, effectLabel, formatNumber } from '../lib/format'
 import { objectiveLabel, parameterLabel, processTaskLabel } from '../lib/canonical'
 import { taskContextToScope } from '../lib/scope'
+import { useScopeExperiments } from '../lib/scopeData'
 import { usePageContextStore } from '../stores/pageContext'
 import { useScienceStore } from '../stores/science'
 import { useTaskContextStore } from '../stores/taskContext'
@@ -20,6 +21,7 @@ export function IdentificationPage() {
   const setQuickActions = usePageContextStore((state) => state.setQuickActions)
   const { identification, identificationLoading, identificationError, dataProfile, setIdentification } =
     useScienceStore()
+  const { gates, loading } = useScopeExperiments()
 
   useEffect(() => {
     if (identification) {
@@ -66,7 +68,16 @@ export function IdentificationPage() {
       </p>
 
       <div className="row" style={{ marginBottom: 16 }}>
-        <button className="btn primary" onClick={runIdentification} disabled={identificationLoading}>
+        <button
+          className="btn primary"
+          onClick={runIdentification}
+          disabled={identificationLoading || loading || !gates?.identification}
+          title={
+            gates?.identification
+              ? undefined
+              : '当前 scope 数据不足（参数辨识需 ≥4 样本 / ≥2 独立设计）'
+          }
+        >
           {identificationLoading ? (
             <>
               <span className="spinner" /> Backend 计算中…
@@ -80,6 +91,10 @@ export function IdentificationPage() {
         </StatusBadge>
         <StatusBadge tone="neutral">
           加工任务：{context.processType ? processTaskLabel(context.processType) : '未定义'}
+        </StatusBadge>
+        <StatusBadge tone={gates?.identification ? 'ok' : 'warn'}>
+          当前 scope 数据：{dataProfile ? `${dataProfile.n_samples} 样本 / ${dataProfile.n_unique_designs} 设计` : '—'}
+          {gates && !gates.identification && '（不足：≥4 样本 / ≥2 设计）'}
         </StatusBadge>
       </div>
 

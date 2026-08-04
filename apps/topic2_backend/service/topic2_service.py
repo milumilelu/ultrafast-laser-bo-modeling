@@ -88,6 +88,76 @@ class Topic2Service:
             row for row in rows if row.get("valid_flag") and row.get(target) is not None
         ]
 
+    def scope_capability(
+        self,
+        material: str | None = None,
+        laser_type: str | None = None,
+        equipment_id: str | None = None,
+        geometry_type: str | None = None,
+    ) -> dict[str, Any]:
+        """当前组合的样本能力（按目标统计），并列出可选设备/几何供 UI 约束。"""
+        rows = self.repository.list_experiments(
+            material=material,
+            laser_type=laser_type,
+            equipment_id=equipment_id,
+            geometry_type=geometry_type,
+        )
+        valid = [row for row in rows if row.get("valid_flag")]
+
+        def counts(target: str) -> dict[str, int]:
+            usable = [row for row in valid if row.get(target) is not None]
+            return {
+                "n_samples": len(usable),
+                "n_unique_designs": len(
+                    {row["parameter_combination_id"] for row in usable}
+                ),
+            }
+
+        available_equipment = sorted(
+            {row["equipment_id"] for row in self.repository.list_experiments(laser_type=laser_type)}
+        )
+        available_geometries = sorted(
+            {
+                row["geometry_type"]
+                for row in self.repository.list_experiments(
+                    material=material, laser_type=laser_type, equipment_id=equipment_id
+                )
+            }
+        )
+        equipment_samples: dict[str, int] = {}
+        for name in available_equipment:
+            rows_for = self.repository.list_experiments(
+                material=material, laser_type=laser_type, equipment_id=name
+            )
+            equipment_samples[name] = len(
+                [row for row in rows_for if row.get("valid_flag")]
+            )
+        return {
+            "scope": {
+                "material": material,
+                "laser_type": laser_type,
+                "equipment_id": equipment_id,
+                "geometry_type": geometry_type,
+            },
+            "n_samples": len(valid),
+            "n_unique_designs": len(
+                {row["parameter_combination_id"] for row in valid}
+            ),
+            "targets": {
+                "depth_um": counts("depth_um"),
+                "roughness_um": counts("roughness_um"),
+            },
+            "available_equipment": available_equipment,
+            "equipment_samples": equipment_samples,
+            "available_geometries": available_geometries,
+            "meets_identification": counts("depth_um")["n_samples"] >= 4
+            and counts("depth_um")["n_unique_designs"] >= 2
+            or counts("roughness_um")["n_samples"] >= 4
+            and counts("roughness_um")["n_unique_designs"] >= 2,
+            "meets_modeling": counts("depth_um")["n_unique_designs"] >= 2
+            or counts("roughness_um")["n_unique_designs"] >= 2,
+        }
+
     def _base_manifest(
         self,
         run_id: str,

@@ -18,7 +18,8 @@ export function formatTaskContextLine(context: TaskContextState | null): string 
   const parts = [
     `材料=${materialLabel(context.materialId)}(${context.materialId})`,
     `激光=${laserTypeLabel(context.laserType)}`,
-    `设备=${context.equipmentId ?? '未设置'}`,
+    `数据集设备=${context.datasetEquipmentId ?? '未设置'}`,
+    `设备档案=${context.equipmentId ?? '未设置'}`,
     `加工任务=${context.processType ? processTaskLabel(context.processType) : '未设置'}`,
     `加工目标=${context.objective ? objectiveLabel(context.objective) : '未设置'}`,
   ]

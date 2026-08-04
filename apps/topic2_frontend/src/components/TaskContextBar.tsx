@@ -30,7 +30,11 @@ export function TaskContextBar() {
         <span>{context.laserType ? laserTypeLabel(context.laserType) : '—'}</span>
       </span>
       <span className="tc-item">
-        <span className="tc-key">设备</span>
+        <span className="tc-key">数据集设备</span>
+        <span>{context.datasetEquipmentId ?? '—'}</span>
+      </span>
+      <span className="tc-item">
+        <span className="tc-key">设备档案</span>
         <span>{context.equipmentId ?? '—'}</span>
       </span>
       <span className="tc-item">

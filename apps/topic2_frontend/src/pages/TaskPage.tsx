@@ -1,12 +1,13 @@
-/** 工艺任务：材料 / 激光 / 设备管理 / 加工任务 / 加工目标。
+/** 工艺任务：材料 / 激光 / 设备（数据集设备 + 设备档案） / 加工任务 / 加工目标。
  *  每次正式修改都生成新版本；任务参数随上下文进入 Agent 对话。 */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
-import type { EquipmentItem, LaserType, MaterialItem } from '../api/types'
+import type { LaserType, MaterialItem } from '../api/types'
 import { topic2Api } from '../api/topic2'
 import { ErrorBanner } from '../components/Banners'
 import { EquipmentManager } from '../components/EquipmentManager'
+import type { ScopeCapability } from '../components/EquipmentManager'
 import { StatusBadge } from '../components/StatusBadge'
 import {
   OBJECTIVE_LABELS,
@@ -28,24 +29,44 @@ const PROCESS_TASK_PARAM_FIELDS: Record<ProcessTaskType, string[]> = {
 export function TaskPage() {
   const { context, update } = useTaskContextStore()
   const [materials, setMaterials] = useState<MaterialItem[]>([])
-  const [equipment, setEquipment] = useState<EquipmentItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [capability, setCapability] = useState<ScopeCapability | null>(null)
+  const [capabilityLoading, setCapabilityLoading] = useState(false)
 
   useEffect(() => {
     topic2Api
       .materials()
       .then((result) => setMaterials(result.items))
       .catch((err) => setError(err instanceof Error ? err.message : '读取材料失败'))
-    topic2Api
-      .equipment()
-      .then((result) => setEquipment(result.items))
-      .catch((err) => setError(err instanceof Error ? err.message : '读取设备失败'))
   }, [])
 
-  const compatibleTopic2Equipment = equipment.filter(
-    (item) => !context.laserType || item.equipment_id.includes(context.laserType.toUpperCase()),
-  )
+  const refreshCapability = useCallback(() => {
+    setCapabilityLoading(true)
+    setError(null)
+    topic2Api
+      .scopeCapability({
+        material: context.materialId,
+        laser_type: context.laserType,
+        equipment_id: context.datasetEquipmentId,
+        geometry_type: context.processType ?? null,
+      })
+      .then(setCapability)
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : '读取数据能力失败'),
+      )
+      .finally(() => setCapabilityLoading(false))
+  }, [
+    context.materialId,
+    context.laserType,
+    context.datasetEquipmentId,
+    context.processType,
+  ])
+
+  useEffect(() => {
+    if (context.materialId && context.laserType) refreshCapability()
+    else setCapability(null)
+  }, [refreshCapability, context.materialId, context.laserType])
 
   const setProcessType = (type: ProcessTaskType) => {
     update({ processType: type, processParams: {} })
@@ -59,7 +80,7 @@ export function TaskPage() {
     const missing: string[] = []
     if (!context.materialId) missing.push('材料')
     if (!context.laserType) missing.push('激光类型')
-    if (!context.equipmentId) missing.push('设备')
+    if (!context.datasetEquipmentId) missing.push('数据集设备')
     if (!context.processType) missing.push('加工任务')
     if (!context.objective) missing.push('加工目标')
     if (missing.length > 0) {
@@ -71,6 +92,10 @@ export function TaskPage() {
     setSaved(true)
     window.setTimeout(() => setSaved(false), 2500)
   }
+
+  const datasetHasData =
+    capability !== null &&
+    capability.available_equipment.includes(context.datasetEquipmentId ?? '')
 
   return (
     <div>
@@ -105,8 +130,7 @@ export function TaskPage() {
               ))}
             </select>
             <div className="card-sub" style={{ marginBottom: 0, marginTop: 6 }}>
-              当前 Topic2 数据库由验收夹具数据填充（is_synthetic=1，data_origin=synthetic_test_fixture），用于保证验收测试确定性；
-              仓库根目录的真实加工数据集（AlSiC / CFRP / SiC / ZrO2 / 金刚石 等 CSV）由离线建模管线使用，尚未导入本数据库。
+              当前 Topic2 数据库包含真实加工数据（AlSiC/CFRP/SiC/ZrO2/金刚石，共 540 条）与验收夹具数据。
             </div>
           </div>
 
@@ -116,7 +140,7 @@ export function TaskPage() {
               value={context.laserType ?? ''}
               onChange={(event) => {
                 const laserType = (event.target.value || null) as LaserType | null
-                update({ laserType, equipmentId: null })
+                update({ laserType, datasetEquipmentId: null })
               }}
             >
               <option value="">— 选择激光类型 —</option>
@@ -124,7 +148,7 @@ export function TaskPage() {
               <option value="ps">皮秒 ps</option>
             </select>
             <div className="card-sub" style={{ marginBottom: 0, marginTop: 6 }}>
-              激光类型决定可用的 Topic2 实验数据（fs / ps 记录）与设备范围。
+              数据集设备将按所选激光类型列出实际有数据的设备（不再按名称猜测兼容性）。
             </div>
           </div>
         </div>
@@ -132,10 +156,19 @@ export function TaskPage() {
 
       <div className="card">
         <div className="card-title">设备管理</div>
-        <EquipmentManager selectedId={context.equipmentId} onSelect={(id) => update({ equipmentId: id })} />
-        {compatibleTopic2Equipment.length > 0 && (
-          <div className="card-sub" style={{ marginBottom: 0, marginTop: 8 }}>
-            Topic2 数据库中该激光类型可用的设备（有实验数据）：{compatibleTopic2Equipment.map((item) => item.equipment_id).join('、')}
+        <EquipmentManager
+          datasetEquipmentId={context.datasetEquipmentId}
+          equipmentProfileId={context.equipmentId}
+          onDatasetEquipmentChange={(id) => update({ datasetEquipmentId: id })}
+          onEquipmentProfileChange={(id) => update({ equipmentId: id })}
+          capability={capability}
+          capabilityLoading={capabilityLoading}
+          onRefreshCapability={refreshCapability}
+        />
+        {context.datasetEquipmentId && !datasetHasData && (
+          <div className="warn-banner" style={{ margin: 0, marginTop: 8 }}>
+            当前组合（材料/激光/数据集设备/加工任务）在数据库中无实验数据，参数辨识、建模、优化将无法执行。
+            请从有数据的组合中选择。
           </div>
         )}
       </div>
@@ -158,6 +191,11 @@ export function TaskPage() {
             </div>
           ))}
         </div>
+        {capability && capability.available_geometries.length > 0 && (
+          <div className="card-sub" style={{ marginBottom: 0, marginTop: 8 }}>
+            数据库当前仅支持几何：{capability.available_geometries.join('、')}
+          </div>
+        )}
 
         {context.processType && context.processType !== 'custom' && (
           <div className="grid grid-2" style={{ marginTop: 14 }}>
@@ -244,7 +282,11 @@ export function TaskPage() {
             <span className="dl-value mono">{context.laserType ?? '—'}</span>
           </li>
           <li>
-            <span className="dl-key">equipment_id</span>
+            <span className="dl-key">dataset_equipment_id（科学查询）</span>
+            <span className="dl-value mono">{context.datasetEquipmentId ?? '—'}</span>
+          </li>
+          <li>
+            <span className="dl-key">equipment_id（设备档案/机器边界）</span>
             <span className="dl-value mono">{context.equipmentId ?? '—'}</span>
           </li>
           <li>

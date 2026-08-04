@@ -10,6 +10,7 @@ import { EvidencePanel } from '../components/EvidencePanel'
 import { ModelComparisonTable } from '../components/ModelComparisonTable'
 import { StatusBadge } from '../components/StatusBadge'
 import { taskContextToScope } from '../lib/scope'
+import { useScopeExperiments } from '../lib/scopeData'
 import { nextProposalId, useAgentStore } from '../stores/agent'
 import { usePageContextStore } from '../stores/pageContext'
 import { useScienceStore } from '../stores/science'
@@ -38,16 +39,9 @@ export function ModelingPage() {
     setModelPolicy,
     setTraining,
     setEvidence,
-    setExperiments,
     setSelection,
   } = useScienceStore()
-
-  useEffect(() => {
-    topic2Api
-      .experiments()
-      .then((result) => setExperiments(result.items))
-      .catch(() => undefined)
-  }, [setExperiments])
+  const { gates, loading } = useScopeExperiments()
 
   const compileEvidence = useCallback(() => {
     let scope
@@ -174,7 +168,7 @@ export function ModelingPage() {
             '编译 Evidence'
           )}
         </button>
-        <button className="btn" onClick={runPolicy} disabled={modelPolicyLoading}>
+        <button className="btn" onClick={runPolicy} disabled={modelPolicyLoading || loading || !gates?.modeling}>
           {modelPolicyLoading ? (
             <>
               <span className="spinner" /> 计算中…
@@ -183,7 +177,12 @@ export function ModelingPage() {
             '获取 E2P Model Policy'
           )}
         </button>
-        <button className="btn primary" onClick={runTraining} disabled={trainingLoading}>
+        <button
+          className="btn primary"
+          onClick={runTraining}
+          disabled={trainingLoading || loading || !gates?.modeling}
+          title={gates?.modeling ? undefined : '当前 scope 数据不足（建模需 ≥2 独立设计）'}
+        >
           {trainingLoading ? (
             <>
               <span className="spinner" /> Backend 训练中…
@@ -192,6 +191,9 @@ export function ModelingPage() {
             '训练并比较模型'
           )}
         </button>
+        <StatusBadge tone={gates?.modeling ? 'ok' : 'warn'}>
+          当前 scope 数据：{dataProfile ? `${dataProfile.n_samples} 样本 / ${dataProfile.n_unique_designs} 设计` : '—'}
+        </StatusBadge>
       </div>
 
       <div className="card">

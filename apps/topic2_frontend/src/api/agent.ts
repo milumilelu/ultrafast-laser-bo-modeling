@@ -105,4 +105,12 @@ export const agentApi = {
   machineBounds(): Promise<MachineBoundsResponse> {
     return request(config.agentApiUrl, 'GET', '/equipment/active/machine-bounds')
   },
+
+  profileMachineBounds(profileId: string): Promise<MachineBoundsResponse> {
+    return request(
+      config.agentApiUrl,
+      'GET',
+      `/equipment/profiles/${encodeURIComponent(profileId)}/machine-bounds`,
+    )
+  },
 }

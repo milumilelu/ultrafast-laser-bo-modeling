@@ -19,7 +19,10 @@ export interface TaskContextState {
   materialId: string | null
   materialGrade: string | null
   laserType: LaserType | null
+  /** 设备档案 ID（Agent 设备，提供机器边界与上下文） */
   equipmentId: string | null
+  /** 数据集设备 ID（Topic2 实验设备，用于科学查询 scope） */
+  datasetEquipmentId: string | null
   /** 加工任务：矩形槽 / 圆孔 / 单线 / 自定义（与后端 geometry_type 同构的 Canonical ID） */
   processType: ProcessTaskType | null
   /** 具体任务参数（矩形槽：槽宽/槽深；圆孔：孔径/孔深；单线：线宽/切深；自定义：描述） */
@@ -38,6 +41,7 @@ export interface TaskContextPatch {
   materialGrade?: string | null
   laserType?: LaserType | null
   equipmentId?: string | null
+  datasetEquipmentId?: string | null
   processType?: ProcessTaskType | null
   processParams?: Record<string, string | number>
   objective?: ObjectiveMode | null
@@ -70,6 +74,7 @@ function createInitialContext(): TaskContextState {
     materialGrade: null,
     laserType: null,
     equipmentId: null,
+    datasetEquipmentId: null,
     processType: null,
     processParams: {},
     objective: null,
@@ -112,6 +117,16 @@ export function migrateLegacyContext(state: TaskContextState): TaskContextState 
       migrated.targetMetrics = []
       changed = true
     }
+  }
+  // 设备标识拆分迁移：旧数据把唯一 equipmentId 同时当作数据集设备。
+  // 若它本身是 Topic2 设备 ID（EQ-* 前缀），则作为数据集设备使用；
+  // 否则保持设备档案语义，数据集设备需用户重新选择。
+  if (migrated.datasetEquipmentId == null && migrated.equipmentId) {
+    if (/^EQ-/.test(migrated.equipmentId)) {
+      migrated.datasetEquipmentId = migrated.equipmentId
+      migrated.equipmentId = null
+    }
+    changed = true
   }
   return changed ? { ...migrated, updatedAt: migrated.updatedAt } : migrated
 }
@@ -156,7 +171,7 @@ export const useTaskContextStore = create<TaskContextStore>()(
         return (
           target.materialId !== null &&
           target.laserType !== null &&
-          target.equipmentId !== null &&
+          target.datasetEquipmentId !== null &&
           target.processType !== null &&
           target.objective !== null
         )

@@ -75,6 +75,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def equipment():
         return {"items": service.repository.equipment()}
 
+    @app.get("/api/v1/scope-capability")
+    def scope_capability(
+        material: str | None = None,
+        laser_type: str | None = None,
+        equipment_id: str | None = None,
+        geometry_type: str | None = None,
+    ):
+        """给定材料/激光/设备/几何组合的样本能力：逐目标统计样本数与独立设计数。"""
+        return service.scope_capability(
+            material=material,
+            laser_type=laser_type,
+            equipment_id=equipment_id,
+            geometry_type=geometry_type,
+        )
+
     @app.get("/api/v1/experiments")
     def experiments(
         material: str | None = None,

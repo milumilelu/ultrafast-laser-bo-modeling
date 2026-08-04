@@ -11,6 +11,7 @@ import { objectiveLabel, processTaskLabel } from '../lib/canonical'
 import { defaultBoundsFromRows } from '../lib/params'
 import type { CoreParameter, ParameterBounds } from '../lib/params'
 import { taskContextToScope } from '../lib/scope'
+import { useScopeExperiments } from '../lib/scopeData'
 import { parameterLabel } from '../lib/canonical'
 import { usePageContextStore } from '../stores/pageContext'
 import { useScienceStore } from '../stores/science'
@@ -42,18 +43,22 @@ export function OptimizationPage() {
     dataProfile,
     setOptimization,
   } = useScienceStore()
+  const { gates, loading } = useScopeExperiments()
   const [bounds, setBounds] = useState<Record<CoreParameter, ParameterBounds> | null>(null)
   const [boundsSource, setBoundsSource] = useState<'equipment' | 'data' | 'mixed' | null>(null)
   const [machineBoundsError, setMachineBoundsError] = useState<string | null>(null)
 
-  /** 边界初始化：设备机器边界优先；设备只覆盖部分参数（如缺 hatch/passes）时，
-   *  用数据范围补齐其余参数（混合来源），保证五个核心参数始终完整可用。 */
+  /** 边界初始化：设备档案（与数据集设备显式映射的档案）机器边界优先；
+   *  设备只覆盖部分参数（如缺 hatch/passes）时，用当前 scope 数据范围补齐，
+   *  保证五个核心参数始终完整可用。 */
   useEffect(() => {
     if (bounds) return
     let cancelled = false
     const rows = experiments.map((row) => row as unknown as Record<string, unknown>)
-    agentApi
-      .machineBounds()
+    const boundsRequest = context.equipmentId
+      ? agentApi.profileMachineBounds(context.equipmentId)
+      : agentApi.machineBounds()
+    boundsRequest
       .then((result) => {
         if (cancelled) return
         const next: Partial<Record<CoreParameter, ParameterBounds>> = {}
@@ -105,7 +110,7 @@ export function OptimizationPage() {
     return () => {
       cancelled = true
     }
-  }, [bounds, experiments])
+  }, [bounds, experiments, context.equipmentId])
 
   const boundsInitialized = useMemo(
     () => bounds !== null && CORE_ORDER.every((name) => bounds[name] !== undefined),
@@ -131,6 +136,10 @@ export function OptimizationPage() {
       setOptimization(null, '参数允许范围未初始化（设备机器边界或数据范围均不可用）。')
       return
     }
+    if (!gates?.optimization) {
+      setOptimization(null, '当前 scope 数据不足（优化需 ≥5 条完整样本）。')
+      return
+    }
     const valid = CORE_ORDER.every((name) => bounds[name].lower < bounds[name].upper)
     if (!valid) {
       setOptimization(null, '存在下界 ≥ 上界的参数范围，请修正。')
@@ -146,7 +155,7 @@ export function OptimizationPage() {
       .catch((error) =>
         setOptimization(null, error instanceof Error ? error.message : '优化失败'),
       )
-  }, [context, boundsInitialized, bounds, setOptimization, setActiveRun])
+  }, [context, boundsInitialized, bounds, gates, setOptimization, setActiveRun])
 
   useEffect(() => {
     if (optimization) {
@@ -184,16 +193,19 @@ export function OptimizationPage() {
           <StatusBadge tone="neutral">
             数据：{dataProfile ? `${dataProfile.n_samples} 样本 / ${dataProfile.n_unique_designs} 组合` : '未加载'}
           </StatusBadge>
+          <StatusBadge tone="info">
+            设备档案：{context.equipmentId ?? '未选择（退回数据范围）'}
+          </StatusBadge>
         </div>
         {bounds ? (
           <>
             <div className="card-sub">
               参数允许范围来源：
               {boundsSource === 'equipment'
-                ? '当前激活设备机器边界（Agent 设备档案，脉宽 fs→ps 换算）'
+                ? '设备档案机器边界（Agent 设备档案，脉宽 fs→ps 换算）'
                 : boundsSource === 'mixed'
-                  ? '设备机器边界 + 数据范围补齐（设备未覆盖 hatch/passes 等参数）'
-                  : '当前任务实际数据范围'}
+                  ? '设备档案机器边界 + 数据范围补齐（设备未覆盖 hatch/passes 等参数）'
+                  : '当前 scope 数据范围'}
               （均可编辑）
             </div>
             <table className="table">
@@ -235,7 +247,12 @@ export function OptimizationPage() {
           </div>
         )}
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn primary" onClick={runOptimization} disabled={optimizationLoading}>
+          <button
+            className="btn primary"
+            onClick={runOptimization}
+            disabled={optimizationLoading || loading || !gates?.optimization}
+            title={gates?.optimization ? undefined : '当前 scope 数据不足（优化需 ≥5 条完整样本）'}
+          >
             {optimizationLoading ? (
               <>
                 <span className="spinner" /> Backend 优化中…

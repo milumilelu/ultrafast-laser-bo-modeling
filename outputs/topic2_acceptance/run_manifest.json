@@ -1,141 +1,86 @@
 {
-  "applicability_results": [
-    {
-      "equipment_match": true,
-      "evidence_id": "E-001",
-      "geometry_match": true,
-      "laser_type_match": true,
-      "material_match": true,
-      "target_match": true,
-      "transfer_level": "strong"
-    }
-  ],
+  "applicability_results": [],
   "candidate_models": [
-    "GPR"
+    "RSM",
+    "GPR",
+    "RandomForest",
+    "HistGradientBoosting"
   ],
-  "conflict_report": {
-    "claims": [
-      {
-        "claim_id": "E-001",
-        "level": "insufficient_data",
-        "multiplier": 1.0,
-        "n_observations": 7,
-        "parameter": "frequency_kHz",
-        "spearman_rho": null
-      }
-    ],
-    "overall": "compatible",
-    "status": "assessed"
-  },
   "database_schema_version": "topic2-db-v1",
   "dataset_hash": "7ba1ae7a15f8263fe9616d569c592733d7a845ca6cc5444b5578b6d5167c7ec5",
   "dataset_version": "ds-7ba1ae7a15f8",
-  "evidence_accepted": [
-    "E-001"
-  ],
-  "evidence_candidates": [
-    "E-001"
-  ],
+  "evidence_accepted": [],
+  "evidence_candidates": [],
   "evidence_rejected": [],
-  "evidence_versions": [
-    "1"
-  ],
+  "evidence_versions": [],
+  "model_policy": {
+    "candidate_models": [
+      "RSM",
+      "GPR",
+      "RandomForest",
+      "HistGradientBoosting"
+    ],
+    "final_selection_rule": "Group-CV by RMSE, then MAE; policy does not select the final model",
+    "model_policy_version": "e2p-model-policy-v1",
+    "preferred_models": [
+      "RandomForest",
+      "HistGradientBoosting",
+      "GPR"
+    ],
+    "reason_codes": [
+      "low_dimensional_continuous_input",
+      "bo_downstream",
+      "moderate_or_large_sample"
+    ],
+    "requirements": {
+      "interpretability_preferred": false,
+      "uncertainty_required": true
+    },
+    "scope": {
+      "equipment_id": "eq_9f89ba257c0a8f9f",
+      "geometry_type": "rectangular_groove",
+      "laser_type": "fs",
+      "material_id": "SiC",
+      "target_metric": "roughness_um"
+    }
+  },
   "model_policy_version": "e2p-model-policy-v1",
-  "model_version": "topic2-model-core-v1",
-  "n_samples": 7,
-  "n_unique_designs": 7,
+  "model_version": null,
+  "n_samples": 0,
+  "n_unique_designs": 0,
   "observation_feedback": null,
-  "optimization_config": {
-    "alpha": 0.1,
-    "beta": 2.0,
-    "lambda_0": 0.2,
-    "n_candidates": 200,
-    "random_seed": 42
-  },
-  "optimization_method": "GaussianProcess+UCB+E2PSoftPrior",
+  "optimization_config": {},
+  "optimization_method": null,
   "prior_spec_version": "e2p-soft-prior-v1",
-  "recommended_parameters": {
-    "frequency_kHz": 12.569622660180727,
-    "hatch_spacing_um": 2.7153051571864677,
-    "passes": 5,
-    "pulse_width_ps": 1.7394972611975312,
-    "scan_speed_mm_s": 78.75347802243678
-  },
-  "run_id": "bo-dde98e16b3a3475f98e7c564245cf8c3",
+  "recommended_parameters": null,
+  "run_id": "policy-42e8ef808f284b3395ad721fd247772c",
   "runtime": {
     "configuration": {
-      "alpha": null,
-      "beta": null,
-      "effective_alpha": 0.1,
-      "effective_beta": 2.0,
-      "effective_lambda_0": 0.2,
-      "effective_n_candidates": 200,
-      "effective_random_seed": 42,
-      "evidence": [
-        {
-          "claim": {
-            "lower": 5.0,
-            "upper": 20.0
-          },
-          "claim_type": "range_preference",
-          "evidence_id": "E-001",
-          "parameter": "frequency_kHz",
-          "provenance": {
-            "review_id": "REV-9",
-            "source_id": "PAPER-042"
-          },
-          "review_status": "approved",
-          "scope": {
-            "equipment_id": "EQ-TEST-FS",
-            "geometry_type": "rectangular_groove",
-            "laser_type": "fs",
-            "material": "SiC",
-            "target": "depth_um"
-          },
-          "source_type": "literature",
-          "target": "depth_um",
-          "version": "1"
-        }
-      ],
-      "lambda_0": null,
-      "machine_bounds": {
-        "frequency_kHz": {
-          "lower": 2.0,
-          "upper": 200.0
-        },
-        "hatch_spacing_um": {
-          "lower": 2.0,
-          "upper": 8.0
-        },
-        "passes": {
-          "lower": 1.0,
-          "upper": 5.0
-        },
-        "pulse_width_ps": {
-          "lower": 0.223,
-          "upper": 2.0
-        },
-        "scan_speed_mm_s": {
-          "lower": 20.0,
-          "upper": 80.0
-        }
+      "data_profile": {
+        "batch_count": 15,
+        "coverage_score": null,
+        "equipment_count": 3,
+        "missing_rate": 0.0,
+        "n_features": 5,
+        "n_samples": 558,
+        "n_unique_designs": 555,
+        "replicate_ratio": 0.9946236559139785
       },
-      "n_candidates": 200,
-      "random_seed": 42,
+      "evidence": [],
       "scope": {
-        "equipment_id": "EQ-TEST-FS",
+        "equipment_id": "eq_9f89ba257c0a8f9f",
         "geometry_type": "rectangular_groove",
         "laser_id": null,
         "laser_type": "fs",
         "machine_id": null,
         "material": "SiC",
-        "target": "depth_um"
+        "target": "roughness_um"
       }
     },
-    "configuration_hash": "6a07e962ac0f17f3c630a62158332837557d203b93b1267b38c72fb8a3560b6f",
-    "git_commit": "7eda811554c5d8859c5ae36ccad90747a99b03c3",
+    "configuration_hash": "67272edb41d37f02dbef815f17765a2d6e18b1e93e2a5fdf5026baa5ed182de6",
+    "git_commit": "e168f2af335848cb97c9c10895e3865a24e96df7",
     "git_dirty": true,
-    "git_status_hash": "58c62092c9447cc2a9dee3f311f9c6e7d99d826243a5e13cfcd7fcf9020b05ca",
+    "git_status_hash": "b26685f2a31d31ebf3b86dc168523d508f646df769c76f873d4caab3c7994119",
     "package_versions": {
       "fastapi": "0.141.1",
       "numpy": "2.3.5",
@@ -147,16 +92,16 @@
     "seed": 42
   },
   "scope": {
-    "equipment_id": "EQ-TEST-FS",
+    "equipment_id": "eq_9f89ba257c0a8f9f",
     "geometry_type": "rectangular_groove",
     "laser_id": null,
     "laser_type": "fs",
     "machine_id": null,
     "material": "SiC",
-    "target": "depth_um"
+    "target": "roughness_um"
   },
-  "selected_model": "GPR",
-  "task_id": "task-3aa6a775d51b",
-  "timestamp": "2026-08-04T02:00:56.963841+00:00",
+  "selected_model": null,
+  "task_id": "task-12d2669008f7",
+  "timestamp": "2026-08-04T05:50:11.047278+00:00",
   "validation_metrics": {}
 }

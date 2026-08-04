@@ -84,6 +84,19 @@ def equipment_active_machine_bounds() -> dict:
     return result
 
 
+@router.get("/profiles/{equipment_profile_id}/machine-bounds")
+def equipment_profile_machine_bounds(equipment_profile_id: str) -> dict:
+    """按指定设备档案（而非当前激活档案）计算机器边界。"""
+    from ultrafast_memory.db.init_db import init_database
+    from ultrafast_memory.equipment.bounds import build_machine_bounds
+
+    init_database()
+    try:
+        return build_machine_bounds(equipment_profile_id=equipment_profile_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/schema")
 def equipment_schema() -> dict:
     return {

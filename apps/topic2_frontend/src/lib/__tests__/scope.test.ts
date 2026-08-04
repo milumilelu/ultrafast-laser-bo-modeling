@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { taskContextToScope, IncompleteTaskContextError } from '../scope'
+import { taskContextToScope, IncompleteTaskContextError, scopeDataGates } from '../scope'
 import { useTaskContextStore } from '../../stores/taskContext'
 
 function completeContext() {
@@ -8,7 +8,8 @@ function completeContext() {
   store.update({
     materialId: 'SiC',
     laserType: 'fs',
-    equipmentId: 'EQ-TEST-FS',
+    datasetEquipmentId: 'EQ-REAL',
+    equipmentId: 'eq-profile-1',
     processType: 'rectangular_groove',
     objective: 'efficiency_first',
   })
@@ -20,12 +21,12 @@ describe('task context to scope', () => {
     useTaskContextStore.setState({ context: useTaskContextStore.getState().reset() })
   })
 
-  it('maps efficiency-first to depth maximization scope', () => {
+  it('maps efficiency-first to depth maximization scope using dataset equipment', () => {
     const scope = taskContextToScope(completeContext())
     expect(scope).toEqual({
       material: 'SiC',
       laser_type: 'fs',
-      equipment_id: 'EQ-TEST-FS',
+      equipment_id: 'EQ-REAL',
       geometry_type: 'rectangular_groove',
       target: 'depth_um',
     })
@@ -45,10 +46,20 @@ describe('task context to scope', () => {
     expect(scope.geometry_type).toBe('custom')
   })
 
-  it('throws when the task context is incomplete', () => {
-    useTaskContextStore.getState().update({ materialId: 'SiC' })
+  it('throws when the dataset equipment is missing even if a profile exists', () => {
+    completeContext()
+    useTaskContextStore.getState().update({ datasetEquipmentId: null })
     expect(() => taskContextToScope(useTaskContextStore.getState().context)).toThrow(
       IncompleteTaskContextError,
     )
+  })
+
+  it('scope gates match backend thresholds', () => {
+    expect(scopeDataGates(3, 3, 3).identification).toBe(false)
+    expect(scopeDataGates(4, 2, 4).identification).toBe(true)
+    expect(scopeDataGates(10, 1, 10).modeling).toBe(false)
+    expect(scopeDataGates(10, 2, 10).modeling).toBe(true)
+    expect(scopeDataGates(5, 5, 4).optimization).toBe(false)
+    expect(scopeDataGates(5, 5, 5).optimization).toBe(true)
   })
 })

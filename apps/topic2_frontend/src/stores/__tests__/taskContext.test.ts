@@ -31,7 +31,7 @@ describe('task context store', () => {
     store.update({
       materialId: 'SiC',
       laserType: 'fs',
-      equipmentId: 'EQ-TEST-FS',
+      datasetEquipmentId: 'EQ-TEST-FS',
       processType: 'rectangular_groove',
       processParams: { groove_width_um: 200, groove_depth_um: 300 },
       objective: 'efficiency_first',
@@ -50,14 +50,14 @@ describe('task context store', () => {
     store.update({
       materialId: 'SiC',
       laserType: 'fs',
-      equipmentId: 'EQ-TEST-FS',
+      datasetEquipmentId: 'EQ-TEST-FS',
       processType: 'rectangular_groove',
       objective: 'efficiency_first',
     })
     expect(useTaskContextStore.getState().isComplete()).toBe(true)
   })
 
-  it('migrates legacy persisted state (geometryType/targetMetrics)', () => {
+  it('migrates legacy persisted state (geometryType/targetMetrics/equipmentId)', () => {
     const legacy = {
       taskContextId: 'TASK-0099',
       version: 3,
@@ -77,5 +77,9 @@ describe('task context store', () => {
     expect(migrated.processType).toBe('rectangular_groove')
     expect(migrated.objective).toBe('quality_first')
     expect(migrated.processParams).toEqual({})
+    // 旧 equipmentId 是 Topic2 设备 ID → 迁移为数据集设备；设备档案置空待用户选择
+    expect(migrated.datasetEquipmentId).toBe('EQ-TEST-FS')
+    expect(migrated.equipmentId).toBeNull()
   })
 })
+

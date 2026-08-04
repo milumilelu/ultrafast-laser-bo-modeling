@@ -66,6 +66,31 @@ export const topic2Api = {
     return request(config.topic2ApiUrl, 'GET', '/database/statistics')
   },
 
+  scopeCapability(filters: {
+    material?: string | null
+    laser_type?: string | null
+    equipment_id?: string | null
+    geometry_type?: string | null
+  } = {}): Promise<{
+    n_samples: number
+    n_unique_designs: number
+    targets: {
+      depth_um: { n_samples: number; n_unique_designs: number }
+      roughness_um: { n_samples: number; n_unique_designs: number }
+    }
+    available_equipment: string[]
+    equipment_samples: Record<string, number>
+    available_geometries: string[]
+    meets_identification: boolean
+    meets_modeling: boolean
+  }> {
+    return request(
+      config.topic2ApiUrl,
+      'GET',
+      buildUrl('/scope-capability', filters),
+    )
+  },
+
   runParameterIdentification(scope: TaskScope): Promise<ParameterIdentificationResult> {
     return request(config.topic2ApiUrl, 'POST', '/parameter-identification/run', {
       scope,

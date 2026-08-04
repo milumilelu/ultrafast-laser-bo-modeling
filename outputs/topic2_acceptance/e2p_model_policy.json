@@ -8,26 +8,25 @@
   "final_selection_rule": "Group-CV by RMSE, then MAE; policy does not select the final model",
   "model_policy_version": "e2p-model-policy-v1",
   "preferred_models": [
-    "GPR",
-    "RSM"
+    "RandomForest",
+    "HistGradientBoosting",
+    "GPR"
   ],
   "reason_codes": [
     "low_dimensional_continuous_input",
     "bo_downstream",
-    "small_sample"
+    "moderate_or_large_sample"
   ],
   "requirements": {
     "interpretability_preferred": false,
     "uncertainty_required": true
   },
-  "run_id": "policy-10a49d3d91c0490d9860ae9d7c83a54d",
+  "run_id": "policy-42e8ef808f284b3395ad721fd247772c",
   "scope": {
-    "equipment_id": "EQ-TEST-FS",
+    "equipment_id": "eq_9f89ba257c0a8f9f",
     "geometry_type": "rectangular_groove",
-    "laser_id": "LASER-TEST-FS",
     "laser_type": "fs",
-    "machine_id": "MACHINE-TEST-A",
-    "material": "SiC",
-    "target": "depth_um"
+    "material_id": "SiC",
+    "target_metric": "roughness_um"
   }
 }

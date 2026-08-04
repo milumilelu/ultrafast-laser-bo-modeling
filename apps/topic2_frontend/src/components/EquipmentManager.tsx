@@ -1,44 +1,56 @@
-/** 设备管理：选择设备型号 → 展示设备参数；支持通过 Agent 服务新建设备档案。 */
+/** 设备管理：数据集设备（Topic2 实验设备，决定科学查询数据）与
+ *  设备档案（Agent 设备，提供机器边界/上下文）分开选择，杜绝混用。 */
 
 import { useCallback, useEffect, useState } from 'react'
 
 import { agentApi } from '../api/agent'
-import type { EquipmentProfile, EquipmentProfileBase } from '../api/types'
+import type { EquipmentProfileBase } from '../api/types'
 import { topic2Api } from '../api/topic2'
-import { equipmentParamLabel, formatNumberValue } from '../lib/equipmentFormat'
-import { useAgentStore } from '../stores/agent'
+import { StatusBadge } from './StatusBadge'
 import { NewEquipmentModal } from './NewEquipmentModal'
 
-export interface EquipmentOption {
-  id: string
-  name: string
-  source: 'agent' | 'topic2'
-  active?: boolean
+export interface ScopeCapability {
+  n_samples: number
+  n_unique_designs: number
+  targets: {
+    depth_um: { n_samples: number; n_unique_designs: number }
+    roughness_um: { n_samples: number; n_unique_designs: number }
+  }
+  available_equipment: string[]
+  equipment_samples: Record<string, number>
+  available_geometries: string[]
+  meets_identification: boolean
+  meets_modeling: boolean
 }
 
 export function EquipmentManager({
-  selectedId,
-  onSelect,
+  datasetEquipmentId,
+  equipmentProfileId,
+  onDatasetEquipmentChange,
+  onEquipmentProfileChange,
+  capability,
+  capabilityLoading,
+  onRefreshCapability,
 }: {
-  selectedId: string | null
-  onSelect: (id: string) => void
+  datasetEquipmentId: string | null
+  equipmentProfileId: string | null
+  onDatasetEquipmentChange: (id: string | null) => void
+  onEquipmentProfileChange: (id: string | null) => void
+  capability: ScopeCapability | null
+  capabilityLoading: boolean
+  onRefreshCapability: () => void
 }) {
-  const degraded = useAgentStore((state) => state.degraded)
+  const degraded = false
   const [agentProfiles, setAgentProfiles] = useState<EquipmentProfileBase[]>([])
   const [topic2Equipment, setTopic2Equipment] = useState<{ equipment_id: string; laser_id: string | null; machine_id: string | null }[]>([])
-  const [detail, setDetail] = useState<EquipmentProfile | null>(null)
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [showNew, setShowNew] = useState(false)
 
   const refresh = useCallback(async () => {
-    setLoading(true)
     setError(null)
     try {
-      if (!degraded) {
-        const profiles = await agentApi.listEquipmentProfiles()
-        setAgentProfiles(profiles)
-      }
+      const profiles = await agentApi.listEquipmentProfiles()
+      setAgentProfiles(profiles)
     } catch (err) {
       setError(err instanceof Error ? `设备档案读取失败：${err.message}` : '设备档案读取失败')
     }
@@ -48,123 +60,88 @@ export function EquipmentManager({
     } catch (err) {
       setError(err instanceof Error ? `Topic2 设备读取失败：${err.message}` : 'Topic2 设备读取失败')
     }
-    setLoading(false)
-  }, [degraded])
+  }, [])
 
   useEffect(() => {
     void refresh()
   }, [refresh])
 
-  const options: EquipmentOption[] = [
-    ...agentProfiles.map((profile) => ({
-      id: profile.equipment_profile_id,
-      name: `${profile.profile_name ?? profile.equipment_profile_id}${profile.is_active ? '（当前激活）' : ''}`,
-      source: 'agent' as const,
-      active: profile.is_active === 1,
-    })),
-    ...topic2Equipment.map((item) => ({
-      id: item.equipment_id,
-      name: `${item.equipment_id}（${item.laser_id ?? '—'}）`,
-      source: 'topic2' as const,
-    })),
-  ]
-
-  useEffect(() => {
-    if (!selectedId) return
-    const option = options.find((item) => item.id === selectedId)
-    if (!option) return
-    if (option.source === 'agent') {
-      agentApi
-        .getEquipmentProfile(selectedId)
-        .then(setDetail)
-        .catch((err) => setError(err instanceof Error ? err.message : '读取设备参数失败'))
-    } else {
-      setDetail(null)
-    }
-  }, [selectedId, options.length]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const sectionRows = (section: Record<string, number | string | null> | undefined) => {
-    if (!section) return []
-    return Object.entries(section).filter(([, value]) => value !== null && value !== '')
-  }
+  const datasetOptions =
+    capability && capability.available_equipment.length > 0
+      ? topic2Equipment.filter((item) => capability.available_equipment.includes(item.equipment_id))
+      : topic2Equipment
 
   return (
     <div>
       <div className="row" style={{ marginBottom: 12 }}>
         <div className="field" style={{ flex: 1, marginBottom: 0 }}>
-          <label>设备型号</label>
+          <label>数据集设备（Topic2 实验数据，用于科学计算 scope）</label>
           <select
-            value={selectedId ?? ''}
-            onChange={(event) => onSelect(event.target.value)}
+            value={datasetEquipmentId ?? ''}
+            onChange={(event) => onDatasetEquipmentChange(event.target.value || null)}
           >
-            <option value="">— 选择设备 —</option>
-            {options.map((option) => (
-              <option key={`${option.source}-${option.id}`} value={option.id}>
-                [{option.source === 'agent' ? '设备档案' : 'Topic2'}] {option.name}
+            <option value="">— 选择数据集设备 —</option>
+            {datasetOptions.map((item) => (
+              <option key={item.equipment_id} value={item.equipment_id}>
+                {item.equipment_id}（{item.laser_id ?? '—'}）
+                {capability && capability.available_equipment.includes(item.equipment_id)
+                  ? ` · ${capability.equipment_samples[item.equipment_id] ?? 0} 样本`
+                  : ' · 当前组合无数据'}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field" style={{ flex: 1, marginBottom: 0 }}>
+          <label>设备档案（Agent 设备，提供机器边界 / 上下文）</label>
+          <select
+            value={equipmentProfileId ?? ''}
+            onChange={(event) => onEquipmentProfileChange(event.target.value || null)}
+          >
+            <option value="">— 选择设备档案 —</option>
+            {agentProfiles.map((profile) => (
+              <option key={profile.equipment_profile_id} value={profile.equipment_profile_id}>
+                {profile.profile_name ?? profile.equipment_profile_id}
+                {profile.is_active ? '（当前激活）' : ''}
               </option>
             ))}
           </select>
         </div>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-          <button className="btn" onClick={() => void refresh()} disabled={loading}>
+          <button className="btn" onClick={() => { void refresh(); onRefreshCapability() }} disabled={capabilityLoading}>
             刷新
           </button>
           {!degraded && (
             <button className="btn primary" onClick={() => setShowNew(true)}>
-              + 新建设备
+              + 新建设备档案
             </button>
           )}
         </div>
       </div>
 
-      {degraded && (
-        <div className="warn-banner" style={{ margin: 0, marginBottom: 12 }}>
-          Agent 服务不可用，新建设备与设备档案不可用；仅显示 Topic2 数据库中已有设备（有实验数据）。
+      {capability && (
+        <div className="row" style={{ marginBottom: 12 }}>
+          <StatusBadge tone={capability.n_samples > 0 ? 'ok' : 'err'}>
+            当前组合数据：{capability.n_samples} 样本 / {capability.n_unique_designs} 独立设计
+          </StatusBadge>
+          <StatusBadge tone={capability.meets_identification ? 'ok' : 'warn'}>
+            参数辨识：{capability.meets_identification ? '可执行' : '数据不足（≥4 样本 / ≥2 设计）'}
+          </StatusBadge>
+          <StatusBadge tone={capability.meets_modeling ? 'ok' : 'warn'}>
+            建模：{capability.meets_modeling ? '可执行' : '数据不足（≥2 独立设计）'}
+          </StatusBadge>
         </div>
       )}
+
       {error && (
         <div className="error-banner" style={{ margin: 0, marginBottom: 12 }}>
           {error}
         </div>
       )}
 
-      {selectedId && (
-        <div className="card" style={{ background: 'var(--bg)' }}>
-          <div className="card-title">设备参数（{selectedId}）</div>
-          {detail ? (
-            <div className="grid grid-3">
-              {[
-                ['激光光源', detail.laser_source],
-                ['光学系统', detail.optical_setup],
-                ['运动系统', detail.motion_system],
-                ['工艺能力', detail.process_capability],
-              ].map(([title, section]) => {
-                const rows = sectionRows(section as Record<string, number | string | null>)
-                if (rows.length === 0) return null
-                return (
-                  <div key={String(title)}>
-                    <h3 style={{ fontSize: 13, marginBottom: 4 }}>{String(title)}</h3>
-                    <table className="table">
-                      <tbody>
-                        {rows.map(([key, value]) => (
-                          <tr key={key}>
-                            <td style={{ color: 'var(--text-secondary)' }}>{equipmentParamLabel(key)}</td>
-                            <td className="mono">{formatNumberValue(value)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="card-sub" style={{ marginBottom: 0 }}>
-              Topic2 数据库设备记录：equipment_id / laser_id / machine_id。如需完整设备参数（波长、功率、频率范围等），请从「设备档案」中选择。
-            </div>
-          )}
-        </div>
-      )}
+      <div className="card-sub" style={{ marginBottom: 0 }}>
+        数据集设备决定参数辨识/建模/优化的实验数据；设备档案决定机器边界与 Agent
+        上下文。两者可以不同：档案提供约束，数据集提供观测。
+      </div>
 
       {showNew && (
         <NewEquipmentModal
@@ -172,7 +149,7 @@ export function EquipmentManager({
           onCreated={async (id) => {
             setShowNew(false)
             await refresh()
-            onSelect(id)
+            onEquipmentProfileChange(id)
           }}
         />
       )}
