@@ -63,8 +63,9 @@ def test_build_corpus_api_endpoint() -> None:
 
 def test_analyze_api_requires_real_llm_configuration() -> None:
     """无 mock 降级：analyze 在无真实 LLM 配置时返回 503（不静默降级）。"""
-    import ultrafast_app.services.scientific_pipeline as service_module
     from fastapi.testclient import TestClient
+
+    import ultrafast_app.services.scientific_pipeline as service_module
     from ultrafast_knowledge.corpus.schemas import EvidenceCorpusPack
     from ultrafast_memory.llm.mock import MockLLMClient
 
