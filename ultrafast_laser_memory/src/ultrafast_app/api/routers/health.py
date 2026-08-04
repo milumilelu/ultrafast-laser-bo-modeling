@@ -91,11 +91,16 @@ def llm_api_key_save(request: LlmApiKeySaveRequest) -> dict:
 
 @router.post("/llm/test")
 def llm_test() -> dict:
-    from ultrafast_memory.core.llm_config import get_llm_config
+    from ultrafast_memory.core.llm_config import (
+        get_llm_config,
+        restore_api_key_from_store,
+    )
     from ultrafast_memory.llm.factory import create_llm_client
     from ultrafast_memory.llm.mock import MockLLMClient
     from ultrafast_memory.llm.openai_compatible import LLMProviderError
 
+    # 已保存（DPAPI）的 Key 在服务重启后也要可用于测试：先恢复注入环境变量
+    restore_api_key_from_store()
     config = get_llm_config()
     configured = bool(
         config.get("provider")

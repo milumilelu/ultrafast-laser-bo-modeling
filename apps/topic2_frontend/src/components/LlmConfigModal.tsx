@@ -62,7 +62,16 @@ export function LlmConfigModal({ onClose, onSaved }: { onClose: () => void; onSa
     setError(null)
     setTestResult(null)
     try {
+      // 测试连接前先把当前表单内容保存（provider/model/API Key），
+      // 否则后端进程环境变量中还没有 Key，测试必然返回"配置不完整"。
+      if (!model) throw new Error('请先选择模型')
+      await agentApi.saveLlmConfig({ provider, model })
+      if (apiKey.trim()) {
+        await agentApi.saveLlmApiKey(apiKey.trim())
+        setApiKey('')
+      }
       setTestResult(await agentApi.testLlm())
+      onSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : '测试失败')
     } finally {
