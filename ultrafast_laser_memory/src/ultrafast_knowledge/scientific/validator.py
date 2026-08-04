@@ -10,7 +10,8 @@ LLM 输出不能直接进入 E2P：必须经过确定性校验。
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from ultrafast_knowledge.scientific.schemas import (
     CandidateType,
@@ -74,8 +75,7 @@ class DeterministicScientificValidator:
         issues: list[ValidationIssue] = []
         for candidate in pack.candidates:
             candidate_issues = self._validate_candidate(candidate)
-            for issue in candidate_issues:
-                issues.append(issue)
+            issues.extend(candidate_issues)
             if any(issue.severity == "error" for issue in candidate_issues):
                 rejected.append(candidate.candidate_id)
             else:
@@ -206,7 +206,6 @@ def default_source_checker(connection: Any) -> Callable[[dict[str, Any]], bool]:
 
     def check(ref: dict[str, Any]) -> bool:
         paper_id = ref.get("paper_id")
-        page = ref.get("page")
         chunk_ids = ref.get("chunk_ids") or []
         if not paper_id and not chunk_ids:
             return False
