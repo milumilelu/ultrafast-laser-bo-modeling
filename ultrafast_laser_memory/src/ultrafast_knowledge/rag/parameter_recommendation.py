@@ -52,11 +52,24 @@ def recommend_from_evidence(
     variable_roles: dict[str, str],
     hits: list[dict[str, Any]],
     equipment_bounds: dict[str, tuple[float, float]],
+    include_unreviewed_candidates: bool = False,
 ) -> dict[str, Any]:
-    observations: dict[str, list[dict[str, Any]]] = {name: [] for name in variables}
+    """从 RAG 证据抽取工艺候选。
+
+    include_unreviewed_candidates=True 时允许未审核证据（pending_review /
+    needs_review）参与形成"试验候选"：输出全程携带 review_status 标记，
+    权威等级为 literature_candidate（不是 literature_prior），
+    永不具备正式工艺权限 —— 审核通过后才能进入正式证据链。
+    """
+    reviewed_hits: list[dict[str, Any]] = []
+    unreviewed_hits: list[dict[str, Any]] = []
     for hit in hits:
-        if not enforce_purpose(hit, "parameter_recommendation"):
-            continue
+        if enforce_purpose(hit, "parameter_recommendation"):
+            reviewed_hits.append(hit)
+        elif include_unreviewed_candidates and not _is_rejected(hit):
+            unreviewed_hits.append(hit)
+    observations: dict[str, list[dict[str, Any]]] = {name: [] for name in variables}
+    for hit in [*reviewed_hits, *unreviewed_hits]:
         for name in variables:
             observations[name].extend(_extract_hit_observations(hit, name))
 
@@ -69,12 +82,14 @@ def recommend_from_evidence(
         if not values:
             missing.append(name)
             continue
-        numeric = [float(item["value"]) for item in values if isinstance(item.get("value"), (int, float))]
+        numeric = [
+            float(item["value"]) for item in values if isinstance(item.get("value"), (int, float))
+        ]
         strings = [str(item["value"]) for item in values if isinstance(item.get("value"), str)]
         if numeric:
             chosen: float | int | str = float(median(numeric))
             if name == "passes":
-                chosen = int(round(chosen))
+                chosen = round(chosen)
         elif strings:
             chosen = Counter(strings).most_common(1)[0][0]
         else:
@@ -93,9 +108,9 @@ def recommend_from_evidence(
                 missing.append(name)
                 details[name] = {
                     "unit": PARAMETER_UNITS.get(name),
-                    "source_refs": list(dict.fromkeys(
-                        str(item["source_ref"]) for item in values
-                    )),
+                    "source_refs": list(
+                        dict.fromkeys(str(item["source_ref"]) for item in values)
+                    ),
                     "authority_level": "literature_prior",
                     "uncertainty": {
                         "basis": "reviewed_rag_evidence",
@@ -107,7 +122,7 @@ def recommend_from_evidence(
                 }
                 continue
             clipped = False
-            chosen = int(round(float(chosen))) if name == "passes" else float(chosen)
+            chosen = round(float(chosen)) if name == "passes" else float(chosen)
             process[name] = chosen
         elif role == "strategy_parameter":
             strategy[name] = chosen
@@ -119,13 +134,19 @@ def recommend_from_evidence(
         observed_numeric = [
             float(item["value"]) for item in values if isinstance(item.get("value"), (int, float))
         ]
+        unreviewed = _uses_unreviewed(values, reviewed_hits, unreviewed_hits)
         details[name] = {
             "unit": next((item.get("unit") for item in values if item.get("unit")), None)
             or PARAMETER_UNITS.get(name),
             "source_refs": refs,
-            "authority_level": "literature_prior",
+            "authority_level": "literature_candidate" if unreviewed else "literature_prior",
+            "review_status": "pending_review" if unreviewed else "reviewed",
+            "allowed_for_trial": True,
+            "allowed_for_formal_process": not unreviewed,
             "uncertainty": {
-                "basis": "reviewed_rag_evidence",
+                "basis": (
+                    "reviewed_rag_evidence" if not unreviewed else "unreviewed_literature_candidate"
+                ),
                 "observation_count": len(values),
                 "observed_min": min(observed_numeric) if observed_numeric else None,
                 "observed_max": max(observed_numeric) if observed_numeric else None,
@@ -138,7 +159,31 @@ def recommend_from_evidence(
         "parameter_details": details,
         "missing_variables": sorted(set(missing)),
         "observation_counts": {name: len(values) for name, values in observations.items()},
+        "unreviewed_candidates_used": bool(unreviewed_hits),
+        "unreviewed_source_refs": list(
+            dict.fromkeys(str(_source_ref(hit)) for hit in unreviewed_hits)
+        ),
     }
+
+
+def _is_rejected(hit: dict[str, Any]) -> bool:
+    metadata = hit.get("metadata") if isinstance(hit.get("metadata"), dict) else {}
+    status = str(hit.get("review_status") or metadata.get("review_status") or "")
+    return status == "rejected"
+
+
+def _uses_unreviewed(
+    values: list[dict[str, Any]],
+    reviewed_hits: list[dict[str, Any]],
+    unreviewed_hits: list[dict[str, Any]],
+) -> bool:
+    if not unreviewed_hits:
+        return False
+    reviewed_refs = {_source_ref(hit) for hit in reviewed_hits}
+    unreviewed_refs = {_source_ref(hit) for hit in unreviewed_hits}
+    return any(str(item.get("source_ref")) in unreviewed_refs for item in values) or not any(
+        str(item.get("source_ref")) in reviewed_refs for item in values
+    )
 
 
 def _extract_hit_observations(hit: dict[str, Any], name: str) -> list[dict[str, Any]]:

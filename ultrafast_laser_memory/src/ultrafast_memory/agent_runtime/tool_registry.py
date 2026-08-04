@@ -42,6 +42,7 @@ FOREGROUND_SAFE_TOOL_NAMES = {
     "manage_trial",
     "manage_process",
     "record_process_result",
+    "review_knowledge_item",
 }
 CORE_TOOL_NAMES = tuple(sorted(FOREGROUND_SAFE_TOOL_NAMES))
 ON_DEMAND_TOOL_NAMES = ("bootstrap_external_knowledge", "ingest_files", "generate_report")
@@ -144,8 +145,7 @@ def build_main_agent_tool_registry() -> ToolRegistry:
             _record_result,
             side="domain_write",
             input_schema={
-                "type": "object",
-                "properties": {
+                "type": "object",                "properties": {
                     "result_id": {"type": "string"},
                     "task_id": {"type": "string"},
                     "recommendation_id": {"type": "string"},
@@ -168,6 +168,34 @@ def build_main_agent_tool_registry() -> ToolRegistry:
         _contract("bootstrap_external_knowledge", "Create review candidates from explicit external evidence.", _bootstrap, approval=True),
         _contract("ingest_files", "Ingest explicitly supplied supported files.", _ingest_files, side="artifact_write"),
         _contract("generate_report", "Generate a traceable task report as optional post-processing.", _generate_report, side="report_write"),
+        _contract(
+            "review_knowledge_item",
+            "List pending unreviewed knowledge candidates used in the conversation, and apply "
+            "human-confirmed review actions (approve/accept_to_rag/reject/needs_more_evidence/withdraw). "
+            "Review actions are only executed after the user explicitly confirms them in the conversation.",
+            _review_knowledge_item,
+            side="domain_write",
+            input_schema={
+                "type": "object",
+                "required": ["operation"],
+                "properties": {
+                    "operation": {
+                        "enum": [
+                            "list_pending",
+                            "approve",
+                            "accept_to_rag",
+                            "reject",
+                            "needs_more_evidence",
+                            "withdraw",
+                        ]
+                    },
+                    "review_id": {"type": "string"},
+                    "reviewer_id": {"type": "string"},
+                    "comment": {"type": "string"},
+                    "target_level": {"type": "string"},
+                },
+            },
+        ),
     )
     for contract in contracts:
         registry.register(contract)
@@ -825,6 +853,7 @@ def _recommend_rag(payload: dict[str, Any], context: dict[str, Any]) -> dict[str
         {name: _canonical_parameter_role(roles[name]) for name in variables},
         hits,
         safety_bounds_from_equipment(equipment),
+        include_unreviewed_candidates=bool(payload.get("include_unreviewed_candidates")),
     )
     details = recommendation["parameter_details"]
     refs = list(dict.fromkeys(
@@ -857,9 +886,22 @@ def _recommend_rag(payload: dict[str, Any], context: dict[str, Any]) -> dict[str
         source_type="reviewed_rag",
         source_refs=refs,
         data_support=_rag_parameter_support_summary(evidence, recommendation),
-        limitations=["基于审核文献先验，仅允许试切；不代表全局最优或正式工艺。"],
-        evidence_level="reviewed_evidence",
-        authority_level="literature_prior",
+        limitations=["��������������飬���������У�������ȫ�����Ż���ʽ���ա�"]
+        + (
+            ["包含未审核文献候选：仅可作试验参考，需通过对话审核后才能进入正式证据链。"]
+            if recommendation.get("unreviewed_candidates_used")
+            else []
+        ),
+        evidence_level=(
+            "reviewed_evidence"
+            if not recommendation.get("unreviewed_candidates_used")
+            else "unreviewed_literature_candidate"
+        ),
+        authority_level=(
+            "literature_prior"
+            if not recommendation.get("unreviewed_candidates_used")
+            else "literature_candidate"
+        ),
         equipment=equipment,
         variables=variables,
         validated=False,
@@ -1261,3 +1303,67 @@ def _ingest_files(payload: dict[str, Any], context: dict[str, Any]) -> dict[str,
     if not isinstance(paths, list) or not paths:
         return {"status": "insufficient_data", "missing": ["paths"]}
     return {"status": "success", "files": [{"path": str(Path(path)), **ingest_file(path)} for path in paths]}
+
+
+def _review_knowledge_item(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    """知识候选审核：列出当前待审核条目，或执行用户在对话中确认的审核动作。
+
+    未审核条目允许在对话/试验候选中使用（带 pending_review 标记），
+    但只有审核动作（accept_to_rag / accept_as_literature_evidence 等）
+    执行后才会进入正式证据链（RAG / Prior / BO）。
+    """
+    from ultrafast_knowledge.governance_review.review_actions import apply_review_action
+    from ultrafast_knowledge.governance_review.schemas import ReviewActionRequest
+    from ultrafast_knowledge.governance_review.service import list_tasks
+    from ultrafast_memory.db.session import get_connection
+
+    operation = str(payload.get("operation") or "list_pending")
+    if operation == "list_pending":
+        tasks = list_tasks("pending_review")
+        with get_connection() as conn:
+            items = []
+            for task in tasks:
+                row = conn.execute(
+                    "SELECT candidate_id, extracted_claim, evidence_json, status FROM knowledge_candidate WHERE candidate_id=?",
+                    (task["candidate_id"],),
+                ).fetchone()
+                candidate = dict(row) if row else None
+                items.append(
+                    {
+                        "review_id": task["review_id"],
+                        "candidate_id": task["candidate_id"],
+                        "risk_level": task.get("risk_level"),
+                        "auto_suggestion": task.get("auto_suggestion"),
+                        "claim": (candidate or {}).get("extracted_claim"),
+                        "evidence": (candidate or {}).get("evidence_json"),
+                        "status": (candidate or {}).get("status"),
+                    }
+                )
+        return {
+            "status": "success",
+            "pending_count": len(items),
+            "items": items,
+            "instruction": (
+                "向用户展示上述未审核条目；用户确认后调用本工具执行 "
+                "approve / accept_to_rag / reject / needs_more_evidence。"
+            ),
+        }
+    if operation not in {"approve", "accept_to_rag", "reject", "needs_more_evidence", "withdraw"}:
+        return {"status": "error", "message": f"unsupported operation: {operation}"}
+    review_id = payload.get("review_id")
+    if not review_id:
+        return {"status": "insufficient_data", "missing": ["review_id"]}
+    action = "accept_as_literature_evidence" if operation == "approve" else operation
+    try:
+        result = apply_review_action(
+            str(review_id),
+            ReviewActionRequest(
+                action=action,
+                reviewer_id=str(payload.get("reviewer_id") or "agent-conversation"),
+                comment=str(payload.get("comment") or ""),
+                target_level=payload.get("target_level"),
+            ),
+        )
+    except ValueError as exc:
+        return {"status": "error", "message": str(exc)}
+    return {"status": "success", "review_id": str(review_id), "action": action, "result": result}
