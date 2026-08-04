@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections import Counter
-from dataclasses import asdict, dataclass, field
 import math
-from typing import Any, Iterable
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 import numpy as np
 

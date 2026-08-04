@@ -7,7 +7,7 @@ from statistics import NormalDist
 from typing import Any
 
 from ultrafast_bo.domain.search_space import CompiledSearchSpace, ParameterMode, ParameterPolicy
-
+from ultrafast_e2p.application.prior_compiler import compile_from_approved_priors
 
 SUPPORTED_CONSTRAINT_TYPES = frozenset(
     {
@@ -37,7 +37,6 @@ class SearchSpaceBuilder:
         conflicts: list[dict[str, Any]] = []
         warnings: list[str] = []
         recipe = dict(current_recipe or {})
-        priors = list(approved_priors or [])
         for name, raw_policy in parameter_policy.items():
             policy = ParameterPolicy.from_value(raw_policy)
             try:
@@ -95,17 +94,6 @@ class SearchSpaceBuilder:
                 lower_values.append((float(task_range[0]), "task_requirement"))
                 upper_values.append((float(task_range[1]), "task_requirement"))
                 sources.append({"source": "task_requirement", "lower": task_range[0], "upper": task_range[1]})
-            for prior in priors:
-                if prior.get("parameter_name") != name:
-                    continue
-                if prior.get("status") not in {"approved", "active", "process_prior"} and not prior.get("approval_id"):
-                    warnings.append(f"unapproved_prior_ignored:{prior.get('prior_id') or name}")
-                    continue
-                if prior.get("lower_bound") is not None:
-                    lower_values.append((float(prior["lower_bound"]), "approved_process_prior"))
-                if prior.get("upper_bound") is not None:
-                    upper_values.append((float(prior["upper_bound"]), "approved_process_prior"))
-                sources.append({"source": "approved_process_prior", "id": prior.get("prior_id"), "lower": prior.get("lower_bound"), "upper": prior.get("upper_bound")})
             if not lower_values or not upper_values:
                 blocking.append(f"parameter_boundary_incomplete:{name}")
                 continue
@@ -136,6 +124,22 @@ class SearchSpaceBuilder:
         unsupported = [c.get("constraint_type") for c in (task_spec.get("derived_constraints") or []) if c.get("constraint_type") not in SUPPORTED_CONSTRAINT_TYPES]
         blocking.extend(f"unsupported_constraint_type:{value}" for value in unsupported)
         outcome = list(task_spec.get("outcome_constraints") or [])
+        # E2P SearchPrior：approved process prior 只编译为软偏好（PriorSpec），
+        # 绝不参与硬边界求交 —— 机器/任务边界是唯一硬约束。
+        machine_bounds_for_prior = {
+            name: [float(spec["lower"]), float(spec["upper"])]
+            for name, spec in variables.items()
+            if spec["type"] in {"continuous", "integer", "conditional"}
+        }
+        prior_spec, _prior_approval_ids, prior_trace = compile_from_approved_priors(
+            machine_bounds_for_prior, list(approved_priors or [])
+        )
+        trace.extend(prior_trace)
+        for entry in prior_trace:
+            if entry.get("status") == "ignored_unapproved":
+                warnings.append(
+                    f"unapproved_prior_ignored:{entry.get('approval_id') or 'unknown'}"
+                )
         status = "infeasible_search_space" if blocking else ("no_optimizable_parameters" if not variables else "ready")
         canonical = {
             "variables": variables, "fixed_parameters": fixed, "forbidden_parameters": forbidden,
@@ -147,7 +151,7 @@ class SearchSpaceBuilder:
         ).hexdigest()[:16]
         return CompiledSearchSpace(
             variables, fixed, forbidden, derived, outcome, trace, version, status,
-            blocking, conflicts, warnings,
+            blocking, conflicts, warnings, prior_spec,
         )
 
 

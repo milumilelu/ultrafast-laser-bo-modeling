@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import replace
 import json
-from typing import Any, Iterable
+from collections.abc import Iterable
+from dataclasses import replace
+from typing import Any
 
 from ultrafast_bo.application.formal_service import BORecommendationService
 from ultrafast_bo.domain.models import BOSample
@@ -14,7 +15,14 @@ class LegacyBOCompatibilityAdapter:
     def __init__(self, service: BORecommendationService | None = None):
         self.service = service or BORecommendationService()
 
-    def recommend(self, task_spec: dict[str, Any], samples: Iterable[BOSample | dict[str, Any]], machine_context: dict[str, Any], approved_priors: Iterable[dict[str, Any]] | None = None) -> dict[str, Any]:
+    def recommend(
+        self,
+        task_spec: dict[str, Any],
+        samples: Iterable[BOSample | dict[str, Any]],
+        machine_context: dict[str, Any],
+        approved_priors: Iterable[dict[str, Any]] | None = None,
+        prior_spec: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         values = list(samples)
         task = dict(task_spec)
         task.setdefault("material", _first(values, "material") or "unspecified")
@@ -22,7 +30,9 @@ class LegacyBOCompatibilityAdapter:
         task.setdefault("objective_metric", _first_target(values) or "objective_score")
         task.setdefault("feature_schema_version", "1.0")
         normalized = [_with_scope(value, task) for value in values]
-        formal = self.service.recommend(task, normalized, machine_context, approved_priors)
+        formal = self.service.recommend(
+            task, normalized, machine_context, approved_priors, prior_spec=prior_spec
+        )
         return {
             "model_status": formal.get("engine_model_status") or formal.get("model_status"), "sample_count": formal.get("sample_count", 0),
             "recommended_parameters": formal.get("recommended_parameters") or {},

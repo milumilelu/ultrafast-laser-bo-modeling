@@ -247,6 +247,7 @@ class _BOCoreEngine:
         samples: Iterable[BOSample | dict[str, Any]],
         machine_context: dict[str, Any],
         approved_priors: Iterable[dict[str, Any]] | None = None,
+        prior_spec: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         prior_items = list(approved_priors or [])
         knowledge_gate = task_spec.get("knowledge_gate_decision") or {}
@@ -286,12 +287,18 @@ class _BOCoreEngine:
         normalized_bounds = _numeric_bounds(machine_bounds)
         if not normalized_bounds:
             raise BOBlockedError("machine bounds contain no numeric ranges")
-        # 机器边界永远是唯一硬约束；approved prior 只编译为 soft search prior。
+        # 机器边界永远是唯一硬约束；PriorSpec 由 E2P 唯一 authority 提供，
+        # 若调用方已传入（如 SearchSpaceBuilder 编译的软先验）则直接使用，
+        # 否则将 approved priors 委托 E2P 编译（本模块不自行编译知识）。
         bounded = {name: list(value) for name, value in normalized_bounds.items()}
-        prior_spec, approval_ids, prior_trace = _compile_prior_spec(
-            normalized_bounds, prior_items
-        )
-        approval_ids = list(dict.fromkeys([*gate_approval_ids, *approval_ids]))
+        if prior_spec is not None:
+            prior_approval_ids: list[str] = []
+            prior_trace: list[dict[str, Any]] = []
+        else:
+            prior_spec, prior_approval_ids, prior_trace = _compile_prior_spec(
+                normalized_bounds, prior_items
+            )
+        approval_ids = list(dict.fromkeys([*gate_approval_ids, *prior_approval_ids]))
         validation = self.validation.validate(samples)
         valid_samples: list[BOSample] = validation["valid_samples"]
         governed_status = task_spec.get("_governed_model_status")

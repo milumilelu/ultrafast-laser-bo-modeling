@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import uuid
-from typing import Any, Iterable
+from collections.abc import Iterable
+from datetime import datetime, timezone
+from typing import Any
 
 from ultrafast_bo.application.governance import (
     BODatasetSliceService,
@@ -35,6 +36,7 @@ class BORecommendationService:
         samples: Iterable[BOSample | dict[str, Any]],
         machine_context: dict[str, Any],
         approved_priors: Iterable[dict[str, Any]] | None = None,
+        prior_spec: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         material = task_spec.get("material")
         process_type = task_spec.get("process_type")
@@ -72,7 +74,7 @@ class BORecommendationService:
         )
         engine_result = self.engine.recommend(
             {**task_spec, "_governed_model_status": readiness.model_status},
-            scoped, machine_context, approved_priors,
+            scoped, machine_context, approved_priors, prior_spec=prior_spec,
         )
         bo_run_id = f"bo_run_{uuid.uuid4().hex}"
         model_version = task_spec.get("model_version") or (

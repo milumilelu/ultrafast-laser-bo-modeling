@@ -31,7 +31,7 @@ class ParameterPolicy:
     unit: str | None = None
 
     @classmethod
-    def from_value(cls, value: "ParameterPolicy | dict[str, Any]") -> "ParameterPolicy":
+    def from_value(cls, value: ParameterPolicy | dict[str, Any]) -> ParameterPolicy:
         if isinstance(value, cls):
             return value
         data = dict(value)
@@ -53,6 +53,8 @@ class CompiledSearchSpace:
     blocking_reasons: list[str]
     conflicting_sources: list[dict[str, Any]]
     warnings: list[str]
+    # E2P SearchPrior：机器边界之外的偏好信息；只改变候选排序，绝不缩小可行域。
+    prior_spec: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

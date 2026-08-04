@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 import numpy as np
 
@@ -67,7 +68,7 @@ class ConstrainedBORecommendationService:
             formal_task,
             scoped_samples,
             {**equipment_snapshot, "active": equipment_snapshot.get("active", True), "machine_bounds": numeric_bounds},
-            approved_priors=[],  # priors have already been compiled; never apply twice
+            prior_spec=space.prior_spec or None,  # SearchSpace 已编译 E2P 软先验；不重复编译
         )
         candidate = project_candidate(bo_result.get("recommended_parameters") or {}, space)
         if not self.constraints.all_satisfied(candidate, space.derived_constraints):

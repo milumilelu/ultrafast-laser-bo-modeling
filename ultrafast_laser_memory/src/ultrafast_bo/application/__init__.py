@@ -2,10 +2,18 @@ from importlib import import_module
 from typing import Any
 
 __all__ = [
-    "BORecommendationService", "ConstrainedBORecommendationService", "BODatasetSliceService",
-    "BOEligibilityService", "BOReadinessAssessmentService", "BOModelRegistry", "SearchSpaceBuilder",
-    "BOStatusService", "DatasetValidationService", "FeedbackService", "OfflineModelingService",
+    "BODatasetSliceService",
+    "BOEligibilityService",
+    "BOModelRegistry",
+    "BOReadinessAssessmentService",
+    "BORecommendationService",
+    "BOStatusService",
+    "ConstrainedBORecommendationService",
+    "DatasetValidationService",
+    "FeedbackService",
+    "OfflineModelingService",
     "RecommendationService",
+    "SearchSpaceBuilder",
 ]
 
 
