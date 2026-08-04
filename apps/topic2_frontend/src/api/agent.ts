@@ -98,6 +98,48 @@ export const agentApi = {
     })
   },
 
+  /** 科学检索：按任务 scope 构建 EvidenceCorpusPack（多意图 + 论文内上下文扩展）。 */
+  buildCorpus(payload: {
+    task_scope: {
+      material: string | null
+      laser_type: string | null
+      geometry_type: string | null
+      process_type?: string | null
+      equipment_id?: string | null
+      target: string | null
+    }
+    task_context_id?: string
+    task_context_version?: number
+    retrieval_intents?: string[]
+  }): Promise<Record<string, unknown>> {
+    return request(config.agentApiUrl, 'POST', '/api/v1/scientific-retrieval/build-corpus', payload, {
+      timeoutMs: 120_000,
+    })
+  },
+
+  /** 科学精读：CorpusPack → ScientificKnowledgePack（真实 LLM 或确定性降级）。 */
+  analyzeCorpus(payload: {
+    corpus_pack: Record<string, unknown>
+    use_llm?: boolean
+  }): Promise<Record<string, unknown>> {
+    return request(config.agentApiUrl, 'POST', '/api/v1/scientific-analysis/analyze', payload, {
+      timeoutMs: 300_000,
+    })
+  },
+
+  /** 确定性验证：Schema/单位/来源/陷阱四重校验。 */
+  validateKnowledge(payload: {
+    knowledge_pack: Record<string, unknown>
+  }): Promise<{
+    validated_candidates: string[]
+    rejected_candidates: string[]
+    issues: { candidate_id: string; code: string; message: string; severity: string }[]
+  }> {
+    return request(config.agentApiUrl, 'POST', '/api/v1/scientific-analysis/validate', payload, {
+      timeoutMs: 60_000,
+    })
+  },
+
   createSession(title?: string): Promise<AgentSession> {
     return request(config.agentApiUrl, 'POST', '/chat/sessions', {
       title: title ?? '超快激光工艺智能工作台',

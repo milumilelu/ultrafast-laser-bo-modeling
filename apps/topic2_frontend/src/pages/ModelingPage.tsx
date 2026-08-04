@@ -10,6 +10,7 @@ import { ErrorBanner, EmptyState } from '../components/Banners'
 import { DataProfileCard } from '../components/DataProfileCard'
 import { EvidencePanel } from '../components/EvidencePanel'
 import { ModelComparisonTable } from '../components/ModelComparisonTable'
+import { ScientificEvidencePanel } from '../components/ScientificEvidencePanel'
 import { StatusBadge } from '../components/StatusBadge'
 import { taskContextToScope } from '../lib/scope'
 import { useScopeExperiments } from '../lib/scopeData'
@@ -42,10 +43,14 @@ export function ModelingPage() {
     ragEvidenceMeta,
     ragEvidenceLoading,
     ragEvidenceError,
+    scientificPack,
+    scientificLoading,
+    scientificError,
     setModelPolicy,
     setTraining,
     setEvidence,
     setRagEvidence,
+    setScientificPack,
     setSelection,
   } = useScienceStore()
   const { gates, loading } = useScopeExperiments()
@@ -101,6 +106,46 @@ export function ModelingPage() {
         setRagEvidence([], null, error instanceof Error ? error.message : '证据检索失败'),
       )
   }, [context, setRagEvidence])
+
+  /** 科学检索→精读→验证（RAG→LLM→E2P 全链） */
+  const runScientificAnalysis = useCallback(() => {
+    let scope
+    try {
+      scope = taskContextToScope(context)
+    } catch (error) {
+      setScientificPack(null, error instanceof Error ? error.message : '任务不完整')
+      return
+    }
+    setScientificPack(null, null, true)
+    agentApi
+      .buildCorpus({
+        task_scope: {
+          material: scope.material,
+          laser_type: scope.laser_type,
+          geometry_type: scope.geometry_type,
+          equipment_id: scope.equipment_id,
+          target: scope.target,
+        },
+        task_context_id: 'web-modeling',
+      })
+      .then((corpus) => agentApi.analyzeCorpus({ corpus_pack: corpus as Record<string, unknown>, use_llm: true }))
+      .then((knowledge) =>
+        agentApi
+          .validateKnowledge({ knowledge_pack: knowledge as Record<string, unknown> })
+          .then((validation) =>
+            setScientificPack({
+              corpus: null,
+              knowledge: knowledge as Record<string, unknown>,
+              validation,
+              degraded: Boolean((knowledge as Record<string, unknown>).degraded),
+              llmModel: String((knowledge as Record<string, unknown>).llm_model ?? 'unknown'),
+            }),
+          ),
+      )
+      .catch((error) =>
+        setScientificPack(null, error instanceof Error ? error.message : '科学分析失败'),
+      )
+  }, [context, setScientificPack])
 
   const runPolicy = useCallback(() => {
     let scope
@@ -234,6 +279,20 @@ export function ModelingPage() {
           )}
         </button>
         <button
+          className="btn"
+          onClick={runScientificAnalysis}
+          disabled={scientificLoading || loading || !gates?.modeling}
+          title="科学检索（多意图语料包）→ LLM 精读 → 确定性验证（RAG→LLM→E2P 全链）"
+        >
+          {scientificLoading ? (
+            <>
+              <span className="spinner" /> 科学分析中…
+            </>
+          ) : (
+            '科学检索与精读（RAG→LLM→E2P）'
+          )}
+        </button>
+        <button
           className="btn primary"
           onClick={runTraining}
           disabled={trainingLoading || loading || !gates?.modeling}
@@ -268,6 +327,8 @@ export function ModelingPage() {
           <EmptyState message="尚未编译 Evidence。证据由 RAG / Agent 检索提供，前端不虚构 Evidence。" />
         )}
       </div>
+
+      <ScientificEvidencePanel pack={scientificPack} loading={scientificLoading} error={scientificError} />
 
       {dataProfile && (
         <div className="card">

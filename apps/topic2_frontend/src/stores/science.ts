@@ -15,6 +15,18 @@ import type {
   RunSummary,
 } from '../api/types'
 
+export interface ScientificPackState {
+  corpus: Record<string, unknown> | null
+  knowledge: Record<string, unknown> | null
+  validation: {
+    validated_candidates: string[]
+    rejected_candidates: string[]
+    issues: { candidate_id: string; code: string; message: string; severity: string }[]
+  } | null
+  degraded: boolean
+  llmModel: string
+}
+
 interface ScienceStore {
   identification: ParameterIdentificationResult | null
   identificationLoading: boolean
@@ -40,6 +52,10 @@ interface ScienceStore {
   } | null
   ragEvidenceLoading: boolean
   ragEvidenceError: string | null
+  /** RAG→LLM→E2P 科学知识链（EvidenceCorpusPack → ScientificKnowledgePack → 验证） */
+  scientificPack: ScientificPackState | null
+  scientificLoading: boolean
+  scientificError: string | null
   experiments: ExperimentRow[]
   experimentsLoading: boolean
   experimentsError: string | null
@@ -61,6 +77,11 @@ interface ScienceStore {
   setRagEvidence: (
     evidence: Evidence[],
     meta: { retrievedHits: number; reviewedHits: number; evidenceStatus: string } | null,
+    error?: string | null,
+    loading?: boolean,
+  ) => void
+  setScientificPack: (
+    value: ScientificPackState | null,
     error?: string | null,
     loading?: boolean,
   ) => void
@@ -94,6 +115,9 @@ const initialData = {
   ragEvidenceMeta: null,
   ragEvidenceLoading: false,
   ragEvidenceError: null,
+  scientificPack: null,
+  scientificLoading: false,
+  scientificError: null,
   experiments: [] as ExperimentRow[],
   experimentsLoading: false,
   experimentsError: null,
@@ -119,6 +143,8 @@ export const useScienceStore = create<ScienceStore>()((set) => ({
     set({ evidence, evidenceError, evidenceLoading }),
   setRagEvidence: (ragEvidence, ragEvidenceMeta, ragEvidenceError = null, ragEvidenceLoading = false) =>
     set({ ragEvidence, ragEvidenceMeta, ragEvidenceError, ragEvidenceLoading }),
+  setScientificPack: (scientificPack, scientificError = null, scientificLoading = false) =>
+    set({ scientificPack, scientificError, scientificLoading }),
   setExperiments: (experiments, experimentsError = null, experimentsLoading = false) => {
     const profile = computeDataProfile(experiments)
     return set({ experiments, experimentsError, experimentsLoading, dataProfile: profile })
