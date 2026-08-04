@@ -165,10 +165,16 @@ export function TaskPage() {
           capabilityLoading={capabilityLoading}
           onRefreshCapability={refreshCapability}
         />
+        {!context.datasetEquipmentId && context.materialId && context.laserType && (
+          <div className="warn-banner" style={{ margin: 0, marginTop: 8 }}>
+            尚未选择<b>数据集设备</b>（科学查询用）。请在上方下拉中选择有数据的设备（如
+            EQ-REAL · 120 样本），否则参数辨识、建模、优化无法执行。
+          </div>
+        )}
         {context.datasetEquipmentId && !datasetHasData && (
           <div className="warn-banner" style={{ margin: 0, marginTop: 8 }}>
             当前组合（材料/激光/数据集设备/加工任务）在数据库中无实验数据，参数辨识、建模、优化将无法执行。
-            请从有数据的组合中选择。
+            请从有数据的组合中选择（设备档案仅提供机器边界，不影响数据量）。
           </div>
         )}
       </div>
