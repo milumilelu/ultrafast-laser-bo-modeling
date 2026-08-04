@@ -12,6 +12,7 @@ from ultrafast_app.api.routers.process_recommendations import (
 )
 from ultrafast_app.api.routers.rag import router as rag_router
 from ultrafast_app.api.routers.reports import router as reports_router
+from ultrafast_app.api.routers.scientific_pipeline import router as scientific_pipeline_router
 from ultrafast_app.api.routers.trial import router as trial_router
 
 ROUTERS = (
@@ -28,6 +29,7 @@ ROUTERS = (
     reports_router,
     jobs_router,
     process_recommendations_router,
+    scientific_pipeline_router,
 )
 
 __all__ = ["ROUTERS"]
