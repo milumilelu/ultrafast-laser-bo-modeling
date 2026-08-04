@@ -1,10 +1,7 @@
-"""Scientific Analysis 编排（Composition Root：真实 LLM ↔ Mock 降级自动切换）。
+"""Scientific Analysis 编排（Composition Root）。
 
-文档 §9、§48 降级策略：
-- LLM 可用：LLMScientificAnalyst 三 pass 精读；
-- LLM 不可用：DeterministicMockExtractor（llm_extraction=False），
-  绝不伪造结构化知识；
-- 两者产物都是 candidate，必须经 validator + review 后才可进入 E2P。
+文档 §9、§48：LLM 科学精读强制真实 LLM —— 不提供确定性 mock 降级。
+无 LLM 配置时 analyze 明确报错（错误信息指引配置），绝不伪造结构化知识。
 """
 
 from __future__ import annotations
@@ -15,7 +12,6 @@ from typing import Any
 
 from ultrafast_knowledge.corpus.schemas import EvidenceCorpusPack
 from ultrafast_knowledge.scientific.llm_analyst import LLMScientificAnalyst
-from ultrafast_knowledge.scientific.mock_extractor import extract_with_mock
 from ultrafast_knowledge.scientific.schemas import (
     ScientificKnowledgeCandidate,
     ScientificKnowledgePack,
@@ -31,38 +27,42 @@ from ultrafast_memory.llm.factory import create_llm_client
 from ultrafast_memory.llm.mock import MockLLMClient
 
 
-def build_llm_client_or_none() -> Any:
-    """真实 client（配置了 Key/Provider）或 None（→ Mock 降级）。"""
-    try:
-        client = create_llm_client()
-        if isinstance(client, MockLLMClient):
-            return None
-        return client
-    except Exception:  # noqa: BLE001 - 配置缺失按降级处理
-        return None
+class LLMNotConfiguredError(ValueError):
+    """LLM 未配置：科学精读不提供 mock 降级。"""
+
+
+def build_llm_client() -> Any:
+    """构建真实 LLM client；未配置时抛 LLMNotConfiguredError（不降级）。"""
+    from ultrafast_memory.core.llm_config import get_llm_config, restore_api_key_from_store
+
+    # 服务重启后环境变量丢失：先从 DPAPI 存储恢复 Key
+    restore_api_key_from_store()
+    config = get_llm_config()
+    client = create_llm_client(config)
+    if isinstance(client, MockLLMClient):
+        raise LLMNotConfiguredError(
+            "LLM 未配置或 Key 不可用：科学精读需要真实 LLM（Agent 侧边栏 → 配置 → 保存并测试连接）。"
+        )
+    return client
 
 
 class ScientificAnalysisService:
     def __init__(self, client: Any | None = None, connection: Any = None):
-        self.client = client
         self.connection = connection or get_connection
         self.validator = DeterministicScientificValidator(
             source_checker=default_source_checker(self.connection)
         )
-        self.analyst = None
-        if client is not None:
-            self.analyst = LLMScientificAnalyst(client)
-
-    @property
-    def degraded(self) -> bool:
-        return self.analyst is None
+        if client is None:
+            client = build_llm_client()
+        if isinstance(client, MockLLMClient):
+            raise LLMNotConfiguredError(
+                "LLM 未配置或 Key 不可用：科学精读需要真实 LLM（Agent 侧边栏 → 配置 → 保存并测试连接）。"
+            )
+        self.client = client
+        self.analyst = LLMScientificAnalyst(self.client)
 
     def analyze(self, pack: EvidenceCorpusPack) -> ScientificKnowledgePack:
-        if self.analyst is not None:
-            knowledge = self.analyst.analyze(pack)
-        else:
-            knowledge = extract_with_mock(pack)
-        return knowledge
+        return self.analyst.analyze(pack)
 
     def validate(self, knowledge: ScientificKnowledgePack) -> ValidationResult:
         return self.validator.validate(knowledge)
@@ -150,7 +150,7 @@ class ScientificAnalysisService:
             "persisted_candidate_ids": persisted,
             "review_ids": review_ids,
             "rejected_candidate_ids": validation.rejected_candidates,
-            "degraded": self.degraded,
+            "llm_model": self.analyst.model,
         }
 
     @staticmethod

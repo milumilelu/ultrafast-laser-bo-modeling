@@ -56,6 +56,10 @@ PASS3_PROMPT = """你是科学批判检查器。逐条检查以下候选是否�
 class LLMClientLike(Protocol):
     def chat(self, messages: list[dict[str, str]], **kwargs: Any) -> dict: ...
 
+# 语料渲染限制：防止超长输入导致 LLM 调用超时
+SECTION_TEXT_LIMIT = 1500
+MAX_CORPUS_CHARS = 20000
+
 
 def _extract_json(text: str) -> dict[str, Any]:
     match = re.search(r"\{.*\}", text, re.DOTALL)
@@ -104,6 +108,7 @@ class LLMScientificAnalyst:
                 {"role": "user", "content": corpus},
             ],
             temperature=self.temperature,
+            timeout=120,
         )
         content = str(response.get("content") or response.get("message") or "")
         return _extract_json(content)
@@ -122,14 +127,22 @@ class LLMScientificAnalyst:
 
     @staticmethod
     def _render_corpus(pack: EvidenceCorpusPack) -> str:
+        """渲染语料为 LLM 输入：截断超长段落、控制总输入规模（避免超时）。"""
         blocks = []
+        total = 0
         for source in pack.sources:
             header = f"=== SOURCE {source.source_id} paper={source.paper_id} title={source.title} ==="
             blocks.append(header)
+            total += len(header)
+            if total > MAX_CORPUS_CHARS:
+                break
             for section in source.sections:
-                blocks.append(
-                    f"[{section.section_type} p.{section.page}] {section.text[:4000]}"
-                )
+                text = str(section.text or "")[:SECTION_TEXT_LIMIT]
+                block = f"[{section.section_type} p.{section.page}] {text}"
+                blocks.append(block)
+                total += len(block)
+                if total > MAX_CORPUS_CHARS:
+                    break
         return "\n\n".join(blocks)
 
     @staticmethod

@@ -43,13 +43,12 @@ describe('scientific pipeline api adapter', () => {
 
     const result = await agentApi.analyzeCorpus({
       corpus_pack: { corpus_pack_id: 'CP-1' },
-      use_llm: false,
     })
 
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe(`${agentBase}/api/v1/scientific-analysis/analyze`)
     expect(JSON.parse(init.body as string).corpus_pack.corpus_pack_id).toBe('CP-1')
-    expect(result.degraded).toBe(true)
+    expect(result.knowledge_pack_id).toBe('KP-1')
 
     vi.unstubAllGlobals()
   })

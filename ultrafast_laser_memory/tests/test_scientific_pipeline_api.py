@@ -61,30 +61,39 @@ def test_build_corpus_api_endpoint() -> None:
     assert data["sources"]
 
 
-def test_analyze_api_endpoint_with_mock_degradation() -> None:
+def test_analyze_api_requires_real_llm_configuration() -> None:
+    """无 mock 降级：analyze 在无真实 LLM 配置时返回 503（不静默降级）。"""
+    import ultrafast_app.services.scientific_pipeline as service_module
     from fastapi.testclient import TestClient
-
-    from ultrafast_app.api.main import create_app
     from ultrafast_knowledge.corpus.schemas import EvidenceCorpusPack
+    from ultrafast_memory.llm.mock import MockLLMClient
 
-    client = TestClient(create_app())
-    build = client.post(
-        "/api/v1/scientific-retrieval/build-corpus",
-        json={
-            "task_scope": {"material": "SiC", "laser_type": "fs", "target": "depth_um"},
-            "task_context_id": "TASK-API-2",
-        },
-    ).json()
-    pack = EvidenceCorpusPack.model_validate(build)
-    response = client.post(
-        "/api/v1/scientific-analysis/analyze",
-        json={"corpus_pack": pack.model_dump(mode="json"), "use_llm": False},
-    )
-    assert response.status_code == 200
-    data = response.json()
-    assert data["degraded"] is True
-    assert data["llm_model"] == "deterministic-mock"
-    assert data["source_corpus_pack_id"] == build["corpus_pack_id"]
+    original = service_module.build_llm_client
+
+    def _mock_client() -> MockLLMClient:
+        return MockLLMClient()
+
+    service_module.build_llm_client = _mock_client
+    try:
+        from ultrafast_app.api.main import create_app
+
+        client = TestClient(create_app())
+        build = client.post(
+            "/api/v1/scientific-retrieval/build-corpus",
+            json={
+                "task_scope": {"material": "SiC", "laser_type": "fs", "target": "depth_um"},
+                "task_context_id": "TASK-API-2",
+            },
+        ).json()
+        pack = EvidenceCorpusPack.model_validate(build)
+        response = client.post(
+            "/api/v1/scientific-analysis/analyze",
+            json={"corpus_pack": pack.model_dump(mode="json")},
+        )
+        assert response.status_code == 503
+        assert response.json()["detail"]["code"] == "llm_not_configured"
+    finally:
+        service_module.build_llm_client = original
 
 
 def test_validate_api_endpoint_rejects_bad_candidate() -> None:

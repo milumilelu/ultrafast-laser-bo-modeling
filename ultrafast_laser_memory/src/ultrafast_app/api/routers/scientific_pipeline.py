@@ -27,7 +27,6 @@ class BuildCorpusRequest(BaseModel):
 
 class AnalyzeRequest(BaseModel):
     corpus_pack: EvidenceCorpusPack
-    use_llm: bool = True
 
 
 class ValidateRequest(BaseModel):
@@ -63,23 +62,28 @@ def build_corpus(request: BuildCorpusRequest) -> dict[str, Any]:
 @router.post("/scientific-analysis/analyze")
 def analyze_corpus(request: AnalyzeRequest) -> dict[str, Any]:
     from ultrafast_app.services.scientific_pipeline import (
+        LLMNotConfiguredError,
         ScientificAnalysisService,
-        build_llm_client_or_none,
     )
 
-    client = build_llm_client_or_none() if request.use_llm else None
-    service = ScientificAnalysisService(client=client)
+    try:
+        service = ScientificAnalysisService()
+    except LLMNotConfiguredError as exc:
+        raise HTTPException(
+            503,
+            detail={
+                "code": "llm_not_configured",
+                "message": str(exc),
+                "hint": "Agent 侧边栏 → 配置 → 保存 API Key 并测试连接后重试",
+            },
+        ) from exc
     try:
         knowledge = service.analyze(request.corpus_pack)
     except ValueError as exc:
         raise HTTPException(
             400, detail={"code": "analysis_failed", "message": str(exc)}
         ) from exc
-    return {
-        **knowledge.model_dump(mode="json"),
-        "degraded": service.degraded,
-        "llm_model": knowledge.llm_model,
-    }
+    return knowledge.model_dump(mode="json")
 
 
 @router.post("/scientific-analysis/validate")

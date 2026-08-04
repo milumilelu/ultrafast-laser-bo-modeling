@@ -63,9 +63,7 @@ export function ScientificEvidencePanel({ pack, loading, error }: Props) {
 
       {pack && (
         <div className="row" style={{ margin: '8px 0', gap: 8, flexWrap: 'wrap' }}>
-          <StatusBadge tone={pack.degraded ? 'warn' : 'ok'}>
-            {pack.degraded ? '确定性降级（无 LLM）' : `LLM: ${pack.llmModel || '已配置'}`}
-          </StatusBadge>
+          <StatusBadge tone="ok">LLM: {pack.llmModel || '已配置'}</StatusBadge>
           <StatusBadge tone="ok">文献 {corpusSources}</StatusBadge>
           <StatusBadge tone="ok">知识 {candidateCount}</StatusBadge>
           <StatusBadge tone={validatedCount > 0 ? 'ok' : 'warn'}>通过 {validatedCount}</StatusBadge>

@@ -128,7 +128,7 @@ export function ModelingPage() {
         },
         task_context_id: 'web-modeling',
       })
-      .then((corpus) => agentApi.analyzeCorpus({ corpus_pack: corpus as Record<string, unknown>, use_llm: true }))
+      .then((corpus) => agentApi.analyzeCorpus({ corpus_pack: corpus as Record<string, unknown> }))
       .then((knowledge) =>
         agentApi
           .validateKnowledge({ knowledge_pack: knowledge as Record<string, unknown> })
@@ -137,14 +137,19 @@ export function ModelingPage() {
               corpus: null,
               knowledge: knowledge as Record<string, unknown>,
               validation,
-              degraded: Boolean((knowledge as Record<string, unknown>).degraded),
+              degraded: false,
               llmModel: String((knowledge as Record<string, unknown>).llm_model ?? 'unknown'),
             }),
           ),
       )
-      .catch((error) =>
-        setScientificPack(null, error instanceof Error ? error.message : '科学分析失败'),
-      )
+      .catch((error) => {
+        const message = error instanceof Error ? error.message : '科学分析失败'
+        const hint =
+          message.includes('503') || message.includes('llm_not_configured')
+            ? '（LLM 未配置：Agent 侧边栏 → 配置 → 保存 API Key 并测试连接后重试）'
+            : ''
+        setScientificPack(null, `${message}${hint}`)
+      })
   }, [context, setScientificPack])
 
   const runPolicy = useCallback(() => {

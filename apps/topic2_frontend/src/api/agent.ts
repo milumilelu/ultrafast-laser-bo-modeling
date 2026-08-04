@@ -117,10 +117,9 @@ export const agentApi = {
     })
   },
 
-  /** 科学精读：CorpusPack → ScientificKnowledgePack（真实 LLM 或确定性降级）。 */
+  /** 科学精读：CorpusPack → ScientificKnowledgePack（强制真实 LLM，无 mock 降级）。 */
   analyzeCorpus(payload: {
     corpus_pack: Record<string, unknown>
-    use_llm?: boolean
   }): Promise<Record<string, unknown>> {
     return request(config.agentApiUrl, 'POST', '/api/v1/scientific-analysis/analyze', payload, {
       timeoutMs: 300_000,

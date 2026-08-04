@@ -124,6 +124,11 @@ class ScientificCorpusBuilder:
                 for chunk_id in _chunk_ids(hit):
                     if chunk_id not in section.chunk_ids:
                         section.chunk_ids.append(chunk_id)
+                # 命中 chunk 的内容必须进入语料文本（LLM 精读的输入）；
+                # 仅记录 chunk_id 会让 LLM 拿到空文本。
+                content = str(hit.get("content") or "").strip()
+                if content and content not in section.text:
+                    section.text = (section.text + "\n" + content).strip()
                 hit_score = float(hit.get("score") or 0)
                 if section.retrieval_score is None or hit_score > section.retrieval_score:
                     section.retrieval_score = hit_score
