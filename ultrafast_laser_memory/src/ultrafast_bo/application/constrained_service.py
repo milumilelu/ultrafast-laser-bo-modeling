@@ -70,7 +70,10 @@ class ConstrainedBORecommendationService:
             formal_task,
             scoped_samples,
             {**equipment_snapshot, "active": equipment_snapshot.get("active", True), "machine_bounds": numeric_bounds},
-            prior_spec=space.prior_spec or None,  # SearchSpace 已编译 E2P 软先验；不重复编译
+            approved_priors=approved_priors,
+            # SearchSpace 已编译 E2P 软先验为治理容器；artifact 携带完整
+            # approval/evidence/hash 链，BO 只消费 artifact，不重复编译。
+            governed_prior=space.governed_prior,
         )
         candidate = project_candidate(bo_result.get("recommended_parameters") or {}, space)
         if not self.constraints.all_satisfied(candidate, space.derived_constraints):

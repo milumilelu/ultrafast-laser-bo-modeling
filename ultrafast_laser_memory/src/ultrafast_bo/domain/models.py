@@ -48,6 +48,7 @@ class BORecommendation:
     bo_invoked: bool
     machine_bounds_revision: str | None = None
     knowledge_approval_ids: list[str] = field(default_factory=list)
+    governed_prior: dict[str, Any] | None = None
     warnings: list[str] = field(default_factory=list)
     audit_trace: list[dict[str, Any]] = field(default_factory=list)
 

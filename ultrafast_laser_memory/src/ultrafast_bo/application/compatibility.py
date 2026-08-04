@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import Any
 
 from ultrafast_bo.application.formal_service import BORecommendationService
 from ultrafast_bo.domain.models import BOSample
+from ultrafast_e2p.application.prior_artifact import GovernedPriorArtifact
 
 
 class LegacyBOCompatibilityAdapter:
@@ -21,7 +22,8 @@ class LegacyBOCompatibilityAdapter:
         samples: Iterable[BOSample | dict[str, Any]],
         machine_context: dict[str, Any],
         approved_priors: Iterable[dict[str, Any]] | None = None,
-        prior_spec: dict[str, Any] | None = None,
+        governed_prior: GovernedPriorArtifact | None = None,
+        approval_verifier: Callable[[str], bool] | None = None,
     ) -> dict[str, Any]:
         values = list(samples)
         task = dict(task_spec)
@@ -31,7 +33,8 @@ class LegacyBOCompatibilityAdapter:
         task.setdefault("feature_schema_version", "1.0")
         normalized = [_with_scope(value, task) for value in values]
         formal = self.service.recommend(
-            task, normalized, machine_context, approved_priors, prior_spec=prior_spec
+            task, normalized, machine_context, approved_priors,
+            governed_prior=governed_prior, approval_verifier=approval_verifier,
         )
         return {
             "model_status": formal.get("engine_model_status") or formal.get("model_status"), "sample_count": formal.get("sample_count", 0),

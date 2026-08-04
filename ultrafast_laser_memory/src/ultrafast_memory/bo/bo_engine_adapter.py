@@ -1,10 +1,36 @@
 from __future__ import annotations
 
 import csv
+import sqlite3
 from pathlib import Path
 
 from ultrafast_bo.application.compatibility import LegacyBOCompatibilityAdapter
 from ultrafast_memory.equipment.bounds import build_machine_bounds
+
+
+def build_approval_verifier() -> object:
+    """approval repository 验证器（P0 治理链）：approval_id 必须存在且未撤销。
+
+    注入 BO 入口后，compile_from_approved_priors 会逐条验证 approval_id，
+    不存在的审批不再被编译为先验（ignored_unverified）。
+    """
+
+    def verify(approval_id: str) -> bool:
+        try:
+            from ultrafast_memory.db.session import get_connection
+
+            with get_connection() as conn:
+                row = conn.execute(
+                    "SELECT 1 FROM knowledge_usage_approval "
+                    "WHERE approval_id=? AND (revoked_at IS NULL OR revoked_at='')",
+                    (approval_id,),
+                ).fetchone()
+        except (sqlite3.Error, OSError, RuntimeError, TypeError, ValueError):
+            # 验证失败按"未验证"降级：绝不把未知审批当成有效先验。
+            return False
+        return row is not None
+
+    return verify
 
 
 def call_bo_recommendation(task_spec: dict, training_csv_path: str) -> dict:
@@ -30,6 +56,7 @@ def call_bo_recommendation(task_spec: dict, training_csv_path: str) -> dict:
         samples=samples,
         machine_context=machine_context,
         approved_priors=approved_priors,
+        approval_verifier=build_approval_verifier(),
     )
     result["training_csv_path"] = str(path)
     return result

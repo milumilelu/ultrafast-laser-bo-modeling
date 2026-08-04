@@ -131,9 +131,19 @@ class SearchSpaceBuilder:
             for name, spec in variables.items()
             if spec["type"] in {"continuous", "integer", "conditional"}
         }
-        prior_spec, _prior_approval_ids, prior_trace = compile_from_approved_priors(
-            machine_bounds_for_prior, list(approved_priors or [])
+        scope = {
+            key: task_spec.get(key)
+            for key in ("material", "laser_type", "process_type", "geometry_type", "target", "objective_metric")
+            if task_spec.get(key)
+        }
+        governed_prior = compile_from_approved_priors(
+            machine_bounds_for_prior,
+            list(approved_priors or []),
+            scope=scope,
+            approval_verifier=None,
         )
+        prior_spec = governed_prior.prior_spec
+        prior_trace = list(governed_prior.source_trace)
         trace.extend(prior_trace)
         for entry in prior_trace:
             if entry.get("status") == "ignored_unapproved":
@@ -151,7 +161,7 @@ class SearchSpaceBuilder:
         ).hexdigest()[:16]
         return CompiledSearchSpace(
             variables, fixed, forbidden, derived, outcome, trace, version, status,
-            blocking, conflicts, warnings, prior_spec,
+            blocking, conflicts, warnings, prior_spec, governed_prior,
         )
 
 
@@ -213,7 +223,7 @@ def project_candidate(candidate: dict[str, Any], space: CompiledSearchSpace) -> 
                 raw = spec["lower"] + round((raw - spec["lower"]) / step) * step
                 raw = min(max(raw, spec["lower"]), spec["upper"])
             if spec["type"] == "integer":
-                raw = int(round(raw))
+                raw = round(raw)
         projected[name] = raw
     return projected
 

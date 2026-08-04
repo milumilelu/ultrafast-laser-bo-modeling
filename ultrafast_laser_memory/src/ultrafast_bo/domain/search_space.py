@@ -55,7 +55,14 @@ class CompiledSearchSpace:
     warnings: list[str]
     # E2P SearchPrior：机器边界之外的偏好信息；只改变候选排序，绝不缩小可行域。
     prior_spec: dict[str, Any] = field(default_factory=dict)
+    # 治理容器：prior_spec 的不可拆 provenance（approval/evidence/hash）。
+    governed_prior: Any = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        if self.governed_prior is not None:
+            data["governed_prior"] = self.governed_prior.to_dict()
+        else:
+            data["governed_prior"] = None
+        return data
 

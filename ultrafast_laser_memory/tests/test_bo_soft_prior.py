@@ -14,8 +14,8 @@ from ultrafast_bo.application.services import (
     BOStatusService,
     OfflineModelingService,
     _BOCoreEngine,
-    _compile_prior_spec,
 )
+from ultrafast_e2p.application.prior_compiler import compile_from_approved_priors
 
 
 def _approved_prior(parameter: str, lower: float, upper: float, approval_id: str = "APPR-001") -> dict:
@@ -33,10 +33,17 @@ MACHINE_BOUNDS = {
     "scan_speed_mm_s": [1.0, 200.0],
 }
 
+GATE_ALLOWED = {"knowledge_gate_decision": {"status": "allowed"}}
+
+
+def _compile(priors: list[dict]) -> tuple[dict, list[str], list[dict]]:
+    artifact = compile_from_approved_priors(MACHINE_BOUNDS, priors)
+    return artifact.prior_spec, list(artifact.approval_ids), list(artifact.source_trace)
+
 
 def test_prior_never_narrows_machine_bounds() -> None:
     prior = _approved_prior("frequency_kHz", 5.0, 20.0)
-    spec, approval_ids, trace = _compile_prior_spec(MACHINE_BOUNDS, [prior])
+    spec, approval_ids, trace = _compile([prior])
     assert approval_ids == ["APPR-001"]
     assert trace[0]["status"] == "applied_soft"
     # 机器边界本身不变
@@ -48,7 +55,7 @@ def test_prior_never_narrows_machine_bounds() -> None:
 
 def test_prior_outside_machine_bounds_is_ignored_not_an_error() -> None:
     prior = _approved_prior("frequency_kHz", 500.0, 1000.0)
-    spec, approval_ids, trace = _compile_prior_spec(MACHINE_BOUNDS, [prior])
+    spec, approval_ids, trace = _compile([prior])
     assert approval_ids == []
     assert trace[0]["status"] == "ignored_outside_machine_bounds"
     assert spec["range_preferences"] == []
@@ -56,7 +63,7 @@ def test_prior_outside_machine_bounds_is_ignored_not_an_error() -> None:
 
 def test_prior_intersection_is_clipped_to_machine_bounds() -> None:
     prior = _approved_prior("frequency_kHz", 150.0, 500.0)
-    spec, _, _ = _compile_prior_spec(MACHINE_BOUNDS, [prior])
+    spec, _, _ = _compile([prior])
     preference = spec["range_preferences"][0]
     assert preference["lower"] == 150.0
     assert preference["upper"] == 200.0
@@ -90,6 +97,7 @@ def test_soft_prior_shifts_recommendation_within_machine_bounds() -> None:
         "objective_metric": "depth_um",
         "random_seed": 11,
         "candidate_count": 512,
+        **GATE_ALLOWED,
     }
     machine_context = {"active": True, "machine_bounds": MACHINE_BOUNDS, "revision_id": "rev-1"}
 
@@ -105,12 +113,18 @@ def test_soft_prior_shifts_recommendation_within_machine_bounds() -> None:
 
     trace = with_prior["audit_trace"]
     assert any(item.get("status") == "applied_soft" for item in trace)
+    assert any(item.get("status") == "applied_governed_artifact" for item in trace)
     assert with_prior["knowledge_approval_ids"] == ["APPR-001"]
+    governed = with_prior["governed_prior"]
+    assert governed is not None
+    assert governed["approval_ids"] == ["APPR-001"]
+    assert governed["content_hash"]
+    assert governed["verification"] == "self_attested"
 
 
 def test_search_prior_reported_in_model_result() -> None:
     service = OfflineModelingService()
-    spec, _, _ = _compile_prior_spec(MACHINE_BOUNDS, [_approved_prior("frequency_kHz", 5.0, 12.0)])
+    spec, _, _ = _compile([_approved_prior("frequency_kHz", 5.0, 12.0)])
     result = service.fit_and_recommend(
         _samples(),
         MACHINE_BOUNDS,
@@ -120,3 +134,35 @@ def test_search_prior_reported_in_model_result() -> None:
     )
     assert result["search_prior_applied"] is True
     assert result["prior_spec"]["range_preferences"][0]["parameter"] == "frequency_kHz"
+
+
+def test_unverified_approval_id_is_ignored_when_verifier_provided() -> None:
+    """P0：approval_id 不存在于 approval repository 时，先验必须被拒绝。"""
+    engine = _BOCoreEngine()
+    task = {"objective_metric": "depth_um", "random_seed": 11, **GATE_ALLOWED}
+    machine_context = {"active": True, "machine_bounds": MACHINE_BOUNDS, "revision_id": "rev-1"}
+    prior = _approved_prior("frequency_kHz", 5.0, 12.0, approval_id="GHOST-APPROVAL")
+
+    result = engine.recommend(
+        task, _samples(), machine_context, approved_priors=[prior],
+        approval_verifier=lambda approval_id: approval_id != "GHOST-APPROVAL",
+    )
+    assert result["governed_prior"]["approval_ids"] == []
+    assert result["governed_prior"]["verification"] == "repository_verified"
+    assert any(
+        item.get("status") == "ignored_unverified" for item in result["audit_trace"]
+    )
+
+
+def test_governed_prior_is_required_for_literature_influence() -> None:
+    """P0：带 approval 的 prior 必须过 KnowledgeUseGate，否则 BO 被阻塞。"""
+    engine = _BOCoreEngine()
+    task = {"objective_metric": "depth_um", "random_seed": 11}
+    machine_context = {"active": True, "machine_bounds": MACHINE_BOUNDS, "revision_id": "rev-1"}
+    prior = _approved_prior("frequency_kHz", 5.0, 12.0)
+
+    blocked = engine.recommend(task, _samples(), machine_context, approved_priors=[prior])
+    assert blocked["model_status"] == "blocked"
+    assert any(
+        item.get("step") == "knowledge_use_gate" for item in blocked["audit_trace"]
+    )

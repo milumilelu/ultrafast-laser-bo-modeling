@@ -486,6 +486,7 @@ class RecommendationAuthorityPolicy:
 
 def _recommend_bo(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     from ultrafast_bo.application.compatibility import LegacyBOCompatibilityAdapter
+    from ultrafast_memory.bo.bo_engine_adapter import build_approval_verifier
 
     equipment = _normalize_equipment(
         payload.get("equipment_context") or _equipment_snapshot(context)
@@ -495,6 +496,7 @@ def _recommend_bo(payload: dict[str, Any], context: dict[str, Any]) -> dict[str,
         _legacy_task(context, payload.get("task_context")), list_bo_training_samples(),
         {**equipment, "machine_bounds": safety_bounds},
         payload.get("approved_priors") or [],
+        approval_verifier=build_approval_verifier(),
     )
     authority = RecommendationAuthorityPolicy.assess(raw, context)
     raw_parameters = raw.get("parameters") or raw.get("candidate") \

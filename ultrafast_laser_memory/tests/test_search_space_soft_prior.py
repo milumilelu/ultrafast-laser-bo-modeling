@@ -141,19 +141,19 @@ def test_unapproved_prior_is_warned_and_ignored() -> None:
     assert space.variables["frequency_kHz"]["lower"] == 2.0
 
 
-def test_prior_flows_into_constrained_bo_as_soft_spec() -> None:
-    """ConstrainedBO 必须消费 space.prior_spec，而不是把 prior 当边界。"""
+def test_prior_flows_into_constrained_bo_as_governed_artifact() -> None:
+    """ConstrainedBO 必须消费治理容器（artifact），而不是裸 dict 或硬边界。"""
     from ultrafast_bo.application.constrained_service import (
         ConstrainedBORecommendationService,
     )
 
     class _SpyBO:
         def __init__(self):
-            self.last_prior_spec = None
+            self.last_governed = None
             self.last_approved = None
 
         def recommend(self, *args, **kwargs):
-            self.last_prior_spec = kwargs.get("prior_spec")
+            self.last_governed = kwargs.get("governed_prior")
             self.last_approved = kwargs.get("approved_priors")
             return {"status": "ready", "recommended_parameters": {}, "prediction": {}, "acquisition": {}, "warnings": [], "blocking_reasons": []}
 
@@ -176,6 +176,8 @@ def test_prior_flows_into_constrained_bo_as_soft_spec() -> None:
         approved_priors=[prior],
         trial_mode="trial_cut",
     )
-    assert spy.last_prior_spec is not None
-    assert spy.last_prior_spec["range_preferences"][0]["parameter"] == "frequency_kHz"
-    assert spy.last_approved is None, "constrained BO 不得重复编译 approved priors"
+    assert spy.last_governed is not None
+    assert spy.last_governed.prior_spec["range_preferences"][0]["parameter"] == "frequency_kHz"
+    assert spy.last_governed.approval_ids == ("APPR-4",)
+    assert spy.last_governed.content_hash
+    assert spy.last_approved == [prior], "approved priors 仍需透传（BO 侧验证）"

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -12,6 +12,7 @@ from ultrafast_bo.application.governance import (
 from ultrafast_bo.application.lifecycle import BOModelRegistry
 from ultrafast_bo.application.services import _BOCoreEngine, _numeric_bounds
 from ultrafast_bo.domain.models import BOSample
+from ultrafast_e2p.application.prior_artifact import GovernedPriorArtifact
 
 
 class BORecommendationService:
@@ -36,7 +37,8 @@ class BORecommendationService:
         samples: Iterable[BOSample | dict[str, Any]],
         machine_context: dict[str, Any],
         approved_priors: Iterable[dict[str, Any]] | None = None,
-        prior_spec: dict[str, Any] | None = None,
+        governed_prior: GovernedPriorArtifact | None = None,
+        approval_verifier: Callable[[str], bool] | None = None,
     ) -> dict[str, Any]:
         material = task_spec.get("material")
         process_type = task_spec.get("process_type")
@@ -74,8 +76,9 @@ class BORecommendationService:
         )
         engine_result = self.engine.recommend(
             {**task_spec, "_governed_model_status": readiness.model_status},
-            scoped, machine_context, approved_priors, prior_spec=prior_spec,
+            scoped, machine_context, approved_priors, governed_prior=governed_prior,
             model_policy=task_spec.get("model_policy"),
+            approval_verifier=approval_verifier,
         )
         bo_run_id = f"bo_run_{uuid.uuid4().hex}"
         model_version = task_spec.get("model_version") or (
@@ -107,6 +110,7 @@ class BORecommendationService:
             "sample_count": len(scoped),
             "machine_bounds_revision": machine_context.get("revision_id"),
             "knowledge_approval_ids": engine_result.get("knowledge_approval_ids") or [],
+            "governed_prior": engine_result.get("governed_prior"),
         }
         trace = {
             "bo_run_id": bo_run_id,
@@ -119,7 +123,8 @@ class BORecommendationService:
             "random_seed": result["random_seed"],
             "code_commit": task_spec.get("code_version", "unknown"),
             "equipment_profile_version": machine_context.get("revision_id") or "unknown",
-            "approved_prior_versions": [str(p.get("version") or p.get("approval_id")) for p in (approved_priors or [])],
+            "approved_prior_versions": result["knowledge_approval_ids"],
+            "governed_prior": result["governed_prior"],
             "result": result,
         }
         self.registry.record_run(trace)

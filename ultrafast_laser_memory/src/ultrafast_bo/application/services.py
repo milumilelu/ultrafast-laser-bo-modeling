@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import asdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from sklearn.gaussian_process import GaussianProcessRegressor
@@ -16,6 +16,9 @@ from ultrafast_e2p.application.soft_prior import (
     decayed_evidence_weight,
     log_prior_score,
 )
+
+if TYPE_CHECKING:
+    from ultrafast_e2p.application.prior_artifact import GovernedPriorArtifact
 
 INTEGER_PARAMETERS = {"passes"}
 LOWER_IS_BETTER = {"Sa_um", "Sa_nm", "Ra_um", "Ra_nm", "form_error_um", "graphitization_score", "defect_score"}
@@ -269,8 +272,9 @@ class _BOCoreEngine:
         samples: Iterable[BOSample | dict[str, Any]],
         machine_context: dict[str, Any],
         approved_priors: Iterable[dict[str, Any]] | None = None,
-        prior_spec: dict[str, Any] | None = None,
+        governed_prior: GovernedPriorArtifact | None = None,
         model_policy: dict[str, Any] | None = None,
+        approval_verifier: Any | None = None,
     ) -> dict[str, Any]:
         prior_items = list(approved_priors or [])
         # BO surrogate 选择：不确定性要求由 E2P ModelPolicy 提出；
@@ -309,22 +313,6 @@ class _BOCoreEngine:
         reused_approval = knowledge_gate.get("reused_approval") or {}
         if reused_approval.get("approval_id"):
             gate_approval_ids.append(str(reused_approval["approval_id"]))
-        literature_influences_bo = bool(
-            task_spec.get("literature_parameters_used")
-            or task_spec.get("knowledge_evidence_ids")
-        )
-        if literature_influences_bo and knowledge_gate.get("status") != "allowed":
-            return BORecommendation(
-                model_status=BOModelStatus.BLOCKED.value,
-                sample_count=0,
-                recommended_parameters={},
-                prediction={},
-                acquisition={"type": None, "score": None},
-                bo_invoked=False,
-                machine_bounds_revision=machine_context.get("revision_id"),
-                warnings=["KnowledgeUseGate must allow literature-derived inputs before BO"],
-                audit_trace=[{"step": "knowledge_use_gate", "status": knowledge_gate.get("status") or "missing"}],
-            ).to_dict()
         machine_bounds = machine_context.get("machine_bounds") or {}
         if not machine_context.get("active") or not machine_bounds:
             return BORecommendation(
@@ -341,17 +329,55 @@ class _BOCoreEngine:
         normalized_bounds = _numeric_bounds(machine_bounds)
         if not normalized_bounds:
             raise BOBlockedError("machine bounds contain no numeric ranges")
+        # 治理链（P0）：知识影响 BO 的唯一合法路径是 governed_prior（或经
+        # _compile_governed_prior 由 approved_priors 编译的 artifact）。裸
+        # PriorSpec dict 在 BO 层没有应用路径 —— 结构上不可绕过。
+        prior_artifact = governed_prior
+        if prior_artifact is None and prior_items:
+            prior_artifact = _compile_governed_prior(
+                normalized_bounds, prior_items, task_spec, approval_verifier
+            )
+        literature_influences_bo = bool(
+            task_spec.get("literature_parameters_used")
+            or task_spec.get("knowledge_evidence_ids")
+            or (prior_artifact is not None and bool(prior_artifact.approval_ids))
+        )
+        if literature_influences_bo and knowledge_gate.get("status") != "allowed":
+            return BORecommendation(
+                model_status=BOModelStatus.BLOCKED.value,
+                sample_count=0,
+                recommended_parameters={},
+                prediction={},
+                acquisition={"type": None, "score": None},
+                bo_invoked=False,
+                machine_bounds_revision=machine_context.get("revision_id"),
+                warnings=["KnowledgeUseGate must allow literature-derived inputs before BO"],
+                audit_trace=[
+                    {"step": "knowledge_use_gate", "status": knowledge_gate.get("status") or "missing"},
+                    {"step": "governed_prior", "status": "blocked_by_gate"},
+                ],
+            ).to_dict()
         # 机器边界永远是唯一硬约束；PriorSpec 由 E2P 唯一 authority 提供，
-        # 若调用方已传入（如 SearchSpaceBuilder 编译的软先验）则直接使用，
-        # 否则将 approved priors 委托 E2P 编译（本模块不自行编译知识）。
+        # 以 GovernedPriorArtifact 形式携带完整 approval/provenance 链。
         bounded = {name: list(value) for name, value in normalized_bounds.items()}
-        if prior_spec is not None:
+        if prior_artifact is None:
+            prior_spec: dict[str, Any] = {}
             prior_approval_ids: list[str] = []
             prior_trace: list[dict[str, Any]] = []
         else:
-            prior_spec, prior_approval_ids, prior_trace = _compile_prior_spec(
-                normalized_bounds, prior_items
-            )
+            prior_spec = prior_artifact.prior_spec
+            prior_approval_ids = list(prior_artifact.approval_ids)
+            prior_trace = [
+                {
+                    "step": "knowledge_prior",
+                    "status": "applied_governed_artifact",
+                    "content_hash": prior_artifact.content_hash,
+                    "verification": prior_artifact.verification,
+                    "approval_ids": prior_artifact.approval_ids,
+                    "compiler_version": prior_artifact.compiler_version,
+                },
+                *prior_artifact.source_trace,
+            ]
         approval_ids = list(dict.fromkeys([*gate_approval_ids, *prior_approval_ids]))
         validation = self.validation.validate(samples)
         valid_samples: list[BOSample] = validation["valid_samples"]
@@ -374,7 +400,9 @@ class _BOCoreEngine:
                 model_status=model_status.value, sample_count=len(valid_samples),
                 recommended_parameters={}, prediction={}, acquisition={"type": None, "score": None},
                 bo_invoked=False, machine_bounds_revision=machine_context.get("revision_id"),
-                knowledge_approval_ids=approval_ids, warnings=["BO readiness assessment blocked modeling"],
+                knowledge_approval_ids=approval_ids,
+                governed_prior=_governed_prior_dict(prior_artifact),
+                warnings=["BO readiness assessment blocked modeling"],
                 audit_trace=[*audit, {"step": "bo_mode", "status": model_status.value}],
             ).to_dict()
         if model_status == BOModelStatus.RULE_BASED_COLD_START:
@@ -388,6 +416,7 @@ class _BOCoreEngine:
                 bo_invoked=False,
                 machine_bounds_revision=machine_context.get("revision_id"),
                 knowledge_approval_ids=approval_ids,
+                governed_prior=_governed_prior_dict(prior_artifact),
                 warnings=["insufficient validated samples for surrogate modeling"],
                 audit_trace=[*audit, {"step": "bo_mode", "status": model_status.value}],
             ).to_dict()
@@ -411,6 +440,7 @@ class _BOCoreEngine:
                 bo_invoked=False,
                 machine_bounds_revision=machine_context.get("revision_id"),
                 knowledge_approval_ids=approval_ids,
+                governed_prior=_governed_prior_dict(prior_artifact),
                 warnings=[f"surrogate fallback: {exc}"],
                 audit_trace=[*audit, {"step": "bo_model", "status": "fallback", "reason": str(exc)}],
             ).to_dict()
@@ -431,6 +461,7 @@ class _BOCoreEngine:
             bo_invoked=True,
             machine_bounds_revision=machine_context.get("revision_id"),
             knowledge_approval_ids=approval_ids,
+            governed_prior=_governed_prior_dict(prior_artifact),
             audit_trace=[
                 *audit,
                 {"step": "bo_mode", "status": model_status.value},
@@ -536,7 +567,7 @@ def _cold_start_candidate(bounds: dict[str, list[float]]) -> dict[str, float | i
 
 def _parameter_value(name: str, value: float) -> float | int:
     if name in INTEGER_PARAMETERS:
-        return max(1, int(round(value)))
+        return max(1, round(value))
     return float(value)
 
 
@@ -552,18 +583,46 @@ def _apply_approved_priors(
     )
 
 
-def _compile_prior_spec(
+def _governed_prior_dict(artifact: Any) -> dict[str, Any] | None:
+    """engine 结果中的治理容器摘要（完整链可经 to_dict 复现）。"""
+    if artifact is None:
+        return None
+    from ultrafast_e2p.application.prior_artifact import GovernedPriorArtifact
+
+    if isinstance(artifact, GovernedPriorArtifact):
+        return {
+            "content_hash": artifact.content_hash,
+            "verification": artifact.verification,
+            "compiler_version": artifact.compiler_version,
+            "approval_ids": list(artifact.approval_ids),
+            "evidence_ids": list(artifact.evidence_ids),
+            "scope": artifact.scope,
+            "applied_preferences": len(artifact.prior_spec.get("range_preferences") or []),
+        }
+    return None
+
+
+def _compile_governed_prior(
     bounds: dict[str, list[float]],
     priors: Iterable[dict[str, Any]],
-) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
-    """委托 E2P 唯一 Prior authority：本模块不再自行编译知识。
+    task_spec: dict[str, Any],
+    approval_verifier: Any | None,
+) -> GovernedPriorArtifact:
+    """委托 E2P 唯一 Prior authority 编译治理容器：本模块不自行编译知识。
 
     知识→先验（approved prior / EvidenceBundle / review_status）全部属于
-    ultrafast_e2p；BO 只消费 PriorSpec。
+    ultrafast_e2p；BO 只消费 GovernedPriorArtifact（含 approval/provenance 链）。
     """
     from ultrafast_e2p.application.prior_compiler import compile_from_approved_priors
 
-    return compile_from_approved_priors(bounds, list(priors))
+    scope = {
+        key: task_spec.get(key)
+        for key in ("material", "laser_type", "process_type", "geometry_type", "target", "objective_metric")
+        if task_spec.get(key)
+    }
+    return compile_from_approved_priors(
+        bounds, list(priors), scope=scope, approval_verifier=approval_verifier
+    )
 
 
 def _normalize_vector(values: np.ndarray) -> np.ndarray:
