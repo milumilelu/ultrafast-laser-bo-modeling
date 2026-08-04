@@ -86,24 +86,6 @@ export interface ProcessParameters {
   scan_speed_mm_s?: number | null
 }
 
-export interface ParameterIdentificationResultItem {
-  parameter: string
-  importance: number
-  effect_direction: 'positive' | 'negative' | 'undetermined'
-  method_importance: Record<string, number>
-  rank: number
-}
-
-export interface ParameterIdentificationResult {
-  run_id: string
-  dataset_version: string
-  target: TargetName
-  candidate_parameter_scope: string[]
-  claim_boundary: string
-  methods: string[]
-  results: ParameterIdentificationResultItem[]
-}
-
 export interface EvidenceScope {
   material?: string | null
   laser_type?: LaserType | null

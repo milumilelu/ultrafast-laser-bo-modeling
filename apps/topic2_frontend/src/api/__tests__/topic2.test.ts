@@ -102,12 +102,11 @@ describe('topic2 api adapter', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(
-      topic2Api.runParameterIdentification({
+      topic2Api.scopeCapability({
         material: 'SiC',
         laser_type: 'fs',
         equipment_id: 'EQ-TEST-FS',
         geometry_type: 'rectangular_groove',
-        target: 'depth_um',
       }),
     ).rejects.toThrow(/no comparable experiments found/)
 

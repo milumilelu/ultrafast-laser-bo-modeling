@@ -15,7 +15,6 @@ import type {
   ModelPolicyResult,
   ModelTrainingResult,
   OptimizationResult,
-  ParameterIdentificationResult,
   RunRecord,
   RunSummary,
   TaskScope,
@@ -89,13 +88,6 @@ export const topic2Api = {
       'GET',
       buildUrl('/scope-capability', filters),
     )
-  },
-
-  runParameterIdentification(scope: TaskScope): Promise<ParameterIdentificationResult> {
-    return request(config.topic2ApiUrl, 'POST', '/parameter-identification/run', {
-      scope,
-      methods: ['rsm_effect', 'permutation_importance'],
-    })
   },
 
   getParameterIdentification(runId: string): Promise<RunRecord> {

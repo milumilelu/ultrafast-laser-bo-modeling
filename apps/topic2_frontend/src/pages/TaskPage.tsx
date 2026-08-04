@@ -177,6 +177,90 @@ export function TaskPage() {
             请从有数据的组合中选择（设备档案仅提供机器边界，不影响数据量）。
           </div>
         )}
+
+        <div className="card-title" style={{ marginTop: 16 }}>设备光学/材料属性（物理特征构建输入）</div>
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <label>
+            spot_radius_um（光斑半径）
+            <input
+              type="number"
+              step="0.1"
+              value={context.deviceProperties.spotRadiusUm}
+              placeholder="如 10"
+              onChange={(event) =>
+                update({
+                  deviceProperties: {
+                    ...context.deviceProperties,
+                    spotRadiusUm: event.target.value,
+                  },
+                })
+              }
+              style={{ marginLeft: 8 }}
+            />
+          </label>
+          <label>
+            spot_definition（必须与半径成对）
+            <select
+              value={context.deviceProperties.spotDefinition}
+              onChange={(event) =>
+                update({
+                  deviceProperties: {
+                    ...context.deviceProperties,
+                    spotDefinition: event.target.value,
+                  },
+                })
+              }
+              style={{ marginLeft: 8 }}
+            >
+              <option value="">— 选择定义 —</option>
+              <option value="1/e2">1/e²</option>
+              <option value="fwhm">FWHM</option>
+            </select>
+          </label>
+          <label>
+            thermal_diffusivity_m2_s
+            <input
+              type="number"
+              step="1e-7"
+              value={context.deviceProperties.thermalDiffusivityM2S}
+              placeholder="如 0.000001"
+              onChange={(event) =>
+                update({
+                  deviceProperties: {
+                    ...context.deviceProperties,
+                    thermalDiffusivityM2S: event.target.value,
+                  },
+                })
+              }
+              style={{ marginLeft: 8 }}
+            />
+          </label>
+          <label>
+            ablation_threshold_J/cm2
+            <input
+              type="number"
+              step="0.01"
+              value={context.deviceProperties.ablationThresholdJcm2}
+              placeholder="如 0.82"
+              onChange={(event) =>
+                update({
+                  deviceProperties: {
+                    ...context.deviceProperties,
+                    ablationThresholdJcm2: event.target.value,
+                  },
+                })
+              }
+              style={{ marginLeft: 8 }}
+            />
+          </label>
+        </div>
+        {context.deviceProperties.spotRadiusUm &&
+          !context.deviceProperties.spotDefinition && (
+            <div className="warn-banner" style={{ margin: 0, marginTop: 8 }}>
+              spot_radius_um 与 spot_definition 必须成对提供（禁止将未知定义的 spot
+              diameter 直接用于高斯峰值通量计算）。
+            </div>
+          )}
       </div>
 
       <div className="card">

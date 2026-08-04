@@ -13,6 +13,18 @@ export interface TargetMetric {
   target: 'depth_um' | 'roughness_um'
 }
 
+/** 设备光学/材料属性（物理特征构建输入，在工艺任务页设置，辨识页自动读取） */
+export interface DeviceProperties {
+  /** 光斑半径（1/e²），与 spotDefinition 必须成对 */
+  spotRadiusUm: string
+  /** 光斑定义：如 "1/e2"、"full_width_half_maximum" */
+  spotDefinition: string
+  /** 热扩散系数 m²/s */
+  thermalDiffusivityM2S: string
+  /** 烧蚀阈值 J/cm² */
+  ablationThresholdJcm2: string
+}
+
 export interface TaskContextState {
   taskContextId: string
   version: number
@@ -30,6 +42,8 @@ export interface TaskContextState {
   /** 加工目标：质量优先 / 效率优先（决定后端优化目标） */
   objective: ObjectiveMode | null
   targetMetrics: TargetMetric[]
+  /** 设备光学/材料属性（物理特征构建输入） */
+  deviceProperties: DeviceProperties
   datasetId: string | null
   selectedModelId: string | null
   createdAt: string
@@ -46,6 +60,7 @@ export interface TaskContextPatch {
   processParams?: Record<string, string | number>
   objective?: ObjectiveMode | null
   targetMetrics?: TargetMetric[]
+  deviceProperties?: DeviceProperties
   datasetId?: string | null
   selectedModelId?: string | null
 }
@@ -79,6 +94,12 @@ function createInitialContext(): TaskContextState {
     processParams: {},
     objective: null,
     targetMetrics: [],
+    deviceProperties: {
+      spotRadiusUm: '',
+      spotDefinition: '',
+      thermalDiffusivityM2S: '',
+      ablationThresholdJcm2: '',
+    },
     datasetId: null,
     selectedModelId: null,
     createdAt: now,
@@ -90,7 +111,16 @@ function createInitialContext(): TaskContextState {
 
 /** 兼容旧版本持久化数据：geometryType → processType，targetMetrics → objective */
 export function migrateLegacyContext(state: TaskContextState): TaskContextState {
-  const migrated = { ...state, processParams: state.processParams ?? {} }
+  const migrated = {
+    ...state,
+    processParams: state.processParams ?? {},
+    deviceProperties: state.deviceProperties ?? {
+      spotRadiusUm: '',
+      spotDefinition: '',
+      thermalDiffusivityM2S: '',
+      ablationThresholdJcm2: '',
+    },
+  }
   let changed = false
   if (!migrated.processType && 'geometryType' in migrated) {
     const legacy = (migrated as unknown as Record<string, unknown>).geometryType

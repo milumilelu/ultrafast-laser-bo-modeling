@@ -11,7 +11,6 @@ import type {
   ModelPolicyResult,
   ModelTrainingResult,
   OptimizationResult,
-  ParameterIdentificationResult,
   RunSummary,
 } from '../api/types'
 
@@ -28,9 +27,6 @@ export interface ScientificPackState {
 }
 
 interface ScienceStore {
-  identification: ParameterIdentificationResult | null
-  identificationLoading: boolean
-  identificationError: string | null
   modelPolicy: ModelPolicyResult | null
   modelPolicyLoading: boolean
   modelPolicyError: string | null
@@ -65,11 +61,6 @@ interface ScienceStore {
   recentRunsError: string | null
   selectedModelId: string | null
   selectionMode: 'system' | 'manual' | null
-  setIdentification: (
-    value: ParameterIdentificationResult | null,
-    error?: string | null,
-    loading?: boolean,
-  ) => void
   setModelPolicy: (value: ModelPolicyResult | null, error?: string | null, loading?: boolean) => void
   setTraining: (value: ModelTrainingResult | null, error?: string | null, loading?: boolean) => void
   setOptimization: (value: OptimizationResult | null, error?: string | null, loading?: boolean) => void
@@ -96,9 +87,6 @@ interface ScienceStore {
 }
 
 const initialData = {
-  identification: null,
-  identificationLoading: false,
-  identificationError: null,
   modelPolicy: null,
   modelPolicyLoading: false,
   modelPolicyError: null,
@@ -131,8 +119,6 @@ const initialData = {
 
 export const useScienceStore = create<ScienceStore>()((set) => ({
   ...initialData,
-  setIdentification: (identification, identificationError = null, identificationLoading = false) =>
-    set({ identification, identificationError, identificationLoading }),
   setModelPolicy: (modelPolicy, modelPolicyError = null, modelPolicyLoading = false) =>
     set({ modelPolicy, modelPolicyError, modelPolicyLoading }),
   setTraining: (training, trainingError = null, trainingLoading = false) =>
