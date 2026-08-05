@@ -48,7 +48,7 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     return records
 
 
-def check_schema(record: dict[str, Any], path: str, line_no: int) -> list[str]:
+def check_schema(record: dict[str, Any], path: str, line_no: int, *, allow_unknown_roles: bool = False) -> list[str]:
     errors = []
     for field in REQUIRED:
         if field not in record:
@@ -71,22 +71,34 @@ def check_schema(record: dict[str, Any], path: str, line_no: int) -> list[str]:
     if not isinstance(record.get("process_mentions", []), list):
         errors.append(f"{path}:{line_no} process_mentions must be a list")
     for mention in record.get("material_mentions", []):
-        if not isinstance(mention, dict) or mention.get("role") not in MATERIAL_ROLES:
+        if not isinstance(mention, dict):
+            errors.append(f"{path}:{line_no} invalid material mention: {mention!r}")
+            continue
+        role_ok = mention.get("role") in MATERIAL_ROLES or (
+            allow_unknown_roles and mention.get("role") == "unknown"
+        )
+        if not role_ok:
             errors.append(f"{path}:{line_no} invalid material mention role: {mention!r}")
         if not mention.get("canonical_material_id"):
             errors.append(f"{path}:{line_no} material mention missing canonical_material_id")
     for mention in record.get("process_mentions", []):
-        if not isinstance(mention, dict) or mention.get("role") not in PROCESS_ROLES:
+        if not isinstance(mention, dict):
+            errors.append(f"{path}:{line_no} invalid process mention: {mention!r}")
+            continue
+        role_ok = mention.get("role") in PROCESS_ROLES or (
+            allow_unknown_roles and mention.get("role") == "unknown"
+        )
+        if not role_ok:
             errors.append(f"{path}:{line_no} invalid process mention role: {mention!r}")
         if not mention.get("canonical_process_id"):
             errors.append(f"{path}:{line_no} process mention missing canonical_process_id")
     return errors
 
 
-def schema_check(records: list[dict[str, Any]], path: Path) -> list[str]:
+def schema_check(records: list[dict[str, Any]], path: Path, *, allow_unknown_roles: bool = False) -> list[str]:
     errors: list[str] = []
     for line_no, record in enumerate(records, start=1):
-        errors.extend(check_schema(record, str(path), line_no))
+        errors.extend(check_schema(record, str(path), line_no, allow_unknown_roles=allow_unknown_roles))
     return errors
 
 
@@ -251,7 +263,7 @@ def main() -> None:
         raise SystemExit("\n".join(gold_errors[:20]))
     if args.pred:
         pred = load_jsonl(args.pred)
-        pred_errors = schema_check(pred, args.pred)
+        pred_errors = schema_check(pred, args.pred, allow_unknown_roles=True)
         if pred_errors:
             raise SystemExit("\n".join(pred_errors[:20]))
     else:
