@@ -1,0 +1,44 @@
+{
+  "generated_at": "2026-08-05T11:28:46.533827+00:00",
+  "gold_path": "benchmarks\\literature_metadata\\gold\\annotations.jsonl",
+  "gold_sha256": "7acc67c5c2bdd8d1b01f6811f4f94146257a71fd0945eedca7e2e94d556eefef",
+  "gold_papers": 203,
+  "git_commit": "097350146ea49cca5a3634cac973368628bc7429",
+  "dry_run": true,
+  "mode": {
+    "limit": 0,
+    "strata": 2,
+    "papers": []
+  },
+  "extractor_version": "metadata-extractor-v2",
+  "prompt_sha256": "f8a069b1cc283104a0eb2fad4773647f88b0983744c183d3869714d16e809827",
+  "temperature": 0.2,
+  "provider": null,
+  "model": null,
+  "n_selected": 14,
+  "n_predicted": 14,
+  "n_failed": 0,
+  "parse_missing": [],
+  "input_text_sha256": {
+    "sc04_003_Efficient milling and cutting of borosilicate glasses through a thin flowing.pdf": "4a8bd2b06dfd9715c5c7875da1f4d5a67b040121a3d120e767847129998b017c",
+    "sc04_004_Ultrafast laser composite cutting ultra-thin glass.pdf": "9c8352aefd4d45e2af62aaa68b853e0044c3ea2361df305ec8c317f4e67c3058",
+    "Crack behavior in ultrafast laser drilling of thermal barrier coated nickel superalloy.pdf": "660f5093675bc5461c307e20591c2a1524b6a73a1ac6a215fbc1b842c212c692",
+    "Dual-directional ultrasonic vibration-assisted femtosecond laser drilling of film cooling holes.pdf": "ae9fc8d9ae12fd21e7dc5e18c467f422ccff1f7264e5029df52779c84a4b1ca6",
+    "03_arxiv_2605.26251.pdf": "b26032c84ad78cd2e376c8fb0a1b62257db174e45e971353107d6bc7d8d8e157",
+    "04_arxiv_2502.16530.pdf": "80a6884b7240af03a4e37ced13a5053df1679e666a8253afb32bc914f9fc514a",
+    "CFRP U-Wraps and Spike Anchors for Enhancing the Flexural Performance of CFRP-Plated RC Beams.pdf": "d47e3a2a544ba3870b0b085f2a68466453b30eb5a285b4fc7f848e521ff37181",
+    "epmc_2020_epoxy_poss_AO.pdf": "621a6e369140d217eac94063c1a2f669a4d7901020c4536cb333f8d5f5615c7f",
+    "Bessel_Beam_Femtosecond_Laser_Interaction_with_Fused_Silica_Before_and_2024.pdf": "2c40b526e8ba7133b04cfaa337e74c03f706a8f0c948590154fca45016261b29",
+    "05_arxiv_1811.01860.pdf": "880b4397edc1c1233545385d8c83ac4aed816a73d1eb1e99584a7b8531c0ffad",
+    "sc04_008_Qin2024_Ultrafast_Laser_Processing_High_Aspect_Ratio.pdf": "3262f5ebccf340567737461022f3ac9a089f07d78d2a0d12f335dfc7d7c28ac6",
+    "epmc_2021_cfrp_steel_bond_degradation.pdf": "55af11fc9e405da3d579ba7658e6e5c3d8689c3c0addbf89351df32e6f8e473e",
+    "ecss_q_st_70_16c_2020_adhesive_bonding.pdf": "d7075526b809f3ee66b65703bc376827c256484cd8c44bbb81f7c3ec02f84e99",
+    "Acoustic diagnostics of femtosecond laser filamentation.pdf": "1c8a6a4b948d537a0ec27026f691a6f425bd02fb49bae88e332ce855e84f76d9"
+  },
+  "token_usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0
+  },
+  "predictions_path": "benchmarks\\literature_metadata\\runs\\smoke\\predictions.jsonl"
+}

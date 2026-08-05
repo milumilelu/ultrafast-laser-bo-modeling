@@ -5,12 +5,21 @@
   python scripts/evaluate_extraction.py --schema-check <file.jsonl>
 
 指标定义见 benchmarks/literature_metadata/README.md。
+
+方法学约定（2026-08-05 v2）：
+1. material 的 FP 无条件统计：gold 材料为空（非激光/abstain）时模型乱报材料计入 FP，
+   并单独报告 material_fp_on_abstain_papers（乱报率）。
+2. process/laser/grade accuracy 的分母 = 该字段 gold 非空的全样本；模型 abstain 按错（miss）计，
+   不允许通过排除 abstain 样本虚高 accuracy。
+3. 每个核心字段独立报告 abstention recall/precision。
+4. 比例指标输出 Wilson 95% CI。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +29,7 @@ MATERIAL_ROLES = {
 }
 PROCESS_ROLES = {"primary_process", "pretreatment", "postprocess", "comparison_process", "background_only"}
 CORE_FIELDS = ("primary_material", "material_grade", "primary_process", "laser_type", "wavelength_nm")
+Z = 1.96
 
 REQUIRED = ("paper_id", "primary_material", "primary_process", "laser_type")
 OPTIONAL = {
@@ -117,93 +127,111 @@ def _materials(record: dict[str, Any]) -> set[str]:
     return {str(item) for item in record.get("primary_material") or [] if item}
 
 
+def _equals(gold_value: Any, pred_value: Any) -> bool:
+    if isinstance(gold_value, dict) and isinstance(pred_value, dict):
+        return pred_value == gold_value
+    return str(pred_value or "") == str(gold_value or "")
+
+
+def wilson_ci(k: int, n: int, z: float = Z) -> tuple[float, float] | None:
+    """Wilson score interval；n=0 返回 None。"""
+    if n <= 0:
+        return None
+    p = k / n
+    denom = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (round(max(0.0, center - half), 4), round(min(1.0, center + half), 4))
+
+
+def _ratio_metric(k: int, n: int) -> dict[str, Any]:
+    if n <= 0:
+        return {"value": None, "n": 0, "ci": None}
+    return {"value": round(k / n, 4), "n": n, "ci": wilson_ci(k, n)}
+
+
 def compute_metrics(gold: list[dict[str, Any]], pred: list[dict[str, Any]]) -> dict[str, Any]:
     pred_by_id = {record.get("paper_id"): record for record in pred}
     paired = [(g, pred_by_id.get(g.get("paper_id"), {})) for g in gold]
 
-    exact_correct = exact_total = 0
     tp = fp = fn = 0
-    grade_correct = grade_total = 0
-    process_correct = process_total = 0
-    laser_correct = laser_total = 0
-    abstain_tp = abstain_pred_unknown = abstain_gold_unknown = 0
-    missed_known = known_total = 0
-    page_correct = page_total = 0
+    material_exact_k = material_exact_n = 0
+    abstain_gold_papers = 0
+    fp_on_abstain_papers = 0
+    page_k = page_n = 0
+
+    field_acc = {field: {"k": 0, "n": 0} for field in ("primary_process", "laser_type", "material_grade", "geometry")}
+    field_abstain = {field: {"tp": 0, "pred_unknown": 0, "gold_unknown": 0} for field in CORE_FIELDS}
 
     for g, p in paired:
         gold_materials = _materials(g)
         pred_materials = _materials(p)
+        # FP 无条件统计：gold 空材料时 pred 报材料也计入 FP（乱报惩罚）
+        tp += len(gold_materials & pred_materials)
+        fp += len(pred_materials - gold_materials)
+        fn += len(gold_materials - pred_materials)
         if gold_materials:
-            exact_total += 1
+            material_exact_n += 1
             if pred_materials == gold_materials:
-                exact_correct += 1
-            for item in pred_materials:
-                if item in gold_materials:
-                    tp += 1
-                else:
-                    fp += 1
-            for item in gold_materials:
-                if item not in pred_materials:
-                    fn += 1
-        grade = g.get("material_grade") or {}
-        if isinstance(grade, dict) and grade:
-            grade_total += 1
-            pred_grade = (p.get("material_grade") or {})
-            if isinstance(pred_grade, dict) and pred_grade == grade:
-                grade_correct += 1
+                material_exact_k += 1
+        else:
+            abstain_gold_papers += 1
+            if pred_materials:
+                fp_on_abstain_papers += 1
+
         for field in CORE_FIELDS:
             gold_unknown = _unknown(g, field)
             pred_unknown = _unknown(p, field)
+            stats = field_abstain[field]
             if gold_unknown:
-                abstain_gold_unknown += 1
+                stats["gold_unknown"] += 1
                 if pred_unknown:
-                    abstain_tp += 1
-            else:
-                known_total += 1
-                if pred_unknown:
-                    missed_known += 1
-                if field == "primary_process" and not pred_unknown:
-                    process_total += 1
-                    if str(p.get("primary_process")) == str(g.get("primary_process")):
-                        process_correct += 1
-                elif field == "laser_type" and not pred_unknown:
-                    laser_total += 1
-                    if str(p.get("laser_type")) == str(g.get("laser_type")):
-                        laser_correct += 1
+                    stats["tp"] += 1
             if pred_unknown:
-                abstain_pred_unknown += 1
+                stats["pred_unknown"] += 1
+
+        for field in ("primary_process", "laser_type", "material_grade", "geometry"):
+            if _unknown(g, field):
+                continue
+            field_acc[field]["n"] += 1
+            if not _unknown(p, field) and _equals(g.get(field), p.get(field)):
+                field_acc[field]["k"] += 1
+
         gold_page = g.get("evidence_page_primary_material")
         if isinstance(gold_page, int):
-            page_total += 1
+            page_n += 1
             if _has_mention_on_page(p, "material_mentions", "canonical_material_id", gold_materials, gold_page):
-                page_correct += 1
+                page_k += 1
 
-    def safe(ratio: float) -> float:
-        return round(ratio, 4) if ratio else 0.0
-
-    return {
+    metrics: dict[str, Any] = {
         "papers": len(paired),
         "paired": sum(1 for _, p in paired if p),
-        "material_exact_accuracy": safe(exact_correct / exact_total) if exact_total else None,
-        "material_exact_total": exact_total,
-        "material_multi_label_f1": safe(2 * tp / (2 * tp + fp + fn)) if (tp + fp + fn) else None,
-        "material_multi_label_precision": safe(tp / (tp + fp)) if (tp + fp) else None,
-        "material_multi_label_recall": safe(tp / (tp + fn)) if (tp + fn) else None,
-        "material_grade_accuracy": safe(grade_correct / grade_total) if grade_total else None,
-        "material_grade_total": grade_total,
-        "process_accuracy": safe(process_correct / process_total) if process_total else None,
-        "process_total": process_total,
-        "laser_regime_accuracy": safe(laser_correct / laser_total) if laser_total else None,
-        "laser_total": laser_total,
-        "abstention_recall": safe(abstain_tp / abstain_gold_unknown) if abstain_gold_unknown else None,
-        "abstention_precision": safe(abstain_tp / abstain_pred_unknown) if abstain_pred_unknown else None,
-        "gold_unknown_fields": abstain_gold_unknown,
-        "pred_unknown_fields": abstain_pred_unknown,
-        "unknown_miss_rate": safe(missed_known / known_total) if known_total else None,
-        "known_total": known_total,
-        "evidence_page_accuracy": safe(page_correct / page_total) if page_total else None,
-        "evidence_page_total": page_total,
+        "gold_material_abstain_papers": abstain_gold_papers,
     }
+    for name, k, n in (
+        ("material_exact_accuracy", material_exact_k, material_exact_n),
+        ("material_multi_label_precision", tp, tp + fp),
+        ("material_multi_label_recall", tp, tp + fn),
+        ("material_fp_on_abstain_papers", fp_on_abstain_papers, abstain_gold_papers),
+        ("evidence_page_accuracy", page_k, page_n),
+    ):
+        metrics[name] = _ratio_metric(k, n)
+    if tp + fp + fn > 0:
+        f1 = 2 * tp / (2 * tp + fp + fn)
+        metrics["material_multi_label_f1"] = {"value": round(f1, 4), "n": tp + fp + fn, "ci": None}
+    else:
+        metrics["material_multi_label_f1"] = {"value": None, "n": 0, "ci": None}
+
+    for field in ("primary_process", "laser_type", "material_grade", "geometry"):
+        acc = field_acc[field]
+        display = {"primary_process": "process", "laser_type": "laser_regime"}.get(field, field)
+        metrics[f"{display}_accuracy"] = _ratio_metric(acc["k"], acc["n"])
+    for field in CORE_FIELDS:
+        stats = field_abstain[field]
+        metrics[f"abstention_recall_{field}"] = _ratio_metric(stats["tp"], stats["gold_unknown"])
+        metrics[f"abstention_precision_{field}"] = _ratio_metric(stats["tp"], stats["pred_unknown"])
+
+    return metrics
 
 
 def _has_mention_on_page(
@@ -217,27 +245,48 @@ def _has_mention_on_page(
     return False
 
 
+def _format_value(metric: dict[str, Any]) -> str:
+    value = metric.get("value")
+    if value is None:
+        return "-"
+    ci = metric.get("ci")
+    if ci:
+        return f"{value:.4f} [{ci[0]:.3f},{ci[1]:.3f}]"
+    return f"{value:.4f}"
+
+
 def _format_table(metrics: dict[str, Any]) -> str:
     rows = [
-        ("papers", "paired"),
-        ("material_exact_accuracy", "material_exact_total"),
+        ("papers", None),
+        ("paired", None),
+        ("gold_material_abstain_papers", None),
+        ("material_exact_accuracy", None),
         ("material_multi_label_f1", None),
         ("material_multi_label_precision", None),
         ("material_multi_label_recall", None),
-        ("material_grade_accuracy", "material_grade_total"),
-        ("process_accuracy", "process_total"),
-        ("laser_regime_accuracy", "laser_total"),
-        ("abstention_recall", "gold_unknown_fields"),
-        ("abstention_precision", "pred_unknown_fields"),
-        ("unknown_miss_rate", "known_total"),
-        ("evidence_page_accuracy", "evidence_page_total"),
+        ("material_fp_on_abstain_papers", None),
+        ("process_accuracy", "primary_process"),
+        ("laser_regime_accuracy", "laser_type"),
+        ("material_grade_accuracy", "material_grade"),
+        ("geometry_accuracy", "geometry"),
+        ("evidence_page_accuracy", None),
     ]
-    lines = [f"{'metric':32s} {'value':>10s}  n"]
-    for name, count_key in rows:
-        value = metrics.get(name)
-        shown = "-" if value is None else f"{value:.4f}"
-        count = f"({metrics.get(count_key)})" if count_key and metrics.get(count_key) is not None else ""
-        lines.append(f"{name:32s} {shown:>10s}  {count}")
+    for field in CORE_FIELDS:
+        rows.append((f"abstention_recall_{field}", None))
+    for field in CORE_FIELDS:
+        rows.append((f"abstention_precision_{field}", None))
+    lines = [f"{'metric':40s} {'value':>26s}  n"]
+    for name, _ in rows:
+        metric = metrics.get(name)
+        if metric is None:
+            continue
+        if isinstance(metric, dict):
+            shown = _format_value(metric)
+            count = f"({metric.get('n', 0)})"
+        else:
+            shown = str(metric)
+            count = ""
+        lines.append(f"{name:40s} {shown:>26s}  {count}")
     return "\n".join(lines)
 
 

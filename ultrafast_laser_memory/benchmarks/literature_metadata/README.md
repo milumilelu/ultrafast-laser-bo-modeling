@@ -66,18 +66,23 @@ evaluate_extraction.py 计算指标
 几何：`rectangular_groove` `circular_hole` `single_line` `surface_texture`
 `lens` `plate` `sheet` `wafer` `film` `custom`
 
-## 指标（evaluate_extraction.py 输出）
+## 指标（evaluate_extraction.py 输出，v2 方法学）
 
 | 指标 | 定义 |
 |---|---|
 | Material exact accuracy | 论文级 primary_material 集合精确一致（gold 非空样本） |
-| Material multi-label F1 | 论文×材料对 微平均 P/R/F1（gold 非空样本） |
-| Material grade accuracy | grade 字符串精确一致（gold 有牌号样本） |
-| Process accuracy | primary_process 精确一致（gold 非空样本） |
-| Laser regime accuracy | laser_type 精确一致（gold 非空样本） |
-| Abstention recall / precision | 系统在 gold=未知 时正确输出未知的比例 / 系统输出的未知中正确的比例（5 个核心字段 pooled） |
+| Material multi-label F1 | 论文×材料对 微平均 P/R/F1；**FP 无条件统计**（gold 材料为空时乱报也计入 FP） |
+| Material FP on abstain papers | gold 材料为空的论文中，模型乱报材料的比例（乱报率） |
+| Material grade / Process / Laser / Geometry accuracy | 各字段 gold 非空的全样本为分母；**模型 abstain 按 miss 计**（不排除 abstain 虚高） |
+| Abstention recall / precision（每字段独立） | primary_material / material_grade / primary_process / laser_type / wavelength_nm 各自的正确 abstain 比例 |
 | Evidence-page accuracy | gold 给了证据页的论文中，预测在正确页含正确 primary material mention 的比例 |
-| Unknown-presence rate | 全样本中"预测 unknown 且 gold 非空"造成的缺失率（越低越好） |
+| 95% CI | 所有比例指标输出 Wilson score interval |
+
+**方法学约定（v2，2026-08-05）**：
+1. 材料 FP 无条件统计：非激光论文（gold 材料空）上乱报材料必须被惩罚；
+2. process/laser/grade 的 accuracy 分母 = gold 非空全样本，模型 abstain 算错；
+3. 各字段独立报告 abstention recall/precision（禁止用整体 abstention 掩盖单字段问题）；
+4. 比例指标带 Wilson 95% CI（F1 除外，F1 非简单比例，CI 用 bootstrap 另行提供）。
 
 ## 困难案例要求（标注集必须包含）
 
