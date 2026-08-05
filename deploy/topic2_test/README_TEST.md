@@ -32,9 +32,9 @@ sh deploy/topic2_test/start_topic2_backend.sh
 
 启动后访问：
 
-- Swagger: <http://127.0.0.1:8002/docs>
-- Health: <http://127.0.0.1:8002/api/v1/health>
-- Statistics: <http://127.0.0.1:8002/api/v1/database/statistics>
+- Swagger: <http://127.0.0.1:8010/docs>
+- Health: <http://127.0.0.1:8010/api/v1/health>
+- Statistics: <http://127.0.0.1:8010/api/v1/database/statistics>
 
 ## 验收测试
 

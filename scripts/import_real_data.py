@@ -8,7 +8,7 @@
 - data_origin = real_machining_data，is_synthetic = False
 
 用法：
-    python scripts/import_real_data.py --api http://127.0.0.1:8002/api/v1
+    python scripts/import_real_data.py --api http://127.0.0.1:8010/api/v1
     python scripts/import_real_data.py --dry-run
 """
 
@@ -173,7 +173,7 @@ def import_via_api(records: list[dict[str, Any]], api_base: str) -> dict[str, An
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Import real machining data into Topic2")
-    parser.add_argument("--api", default="http://127.0.0.1:8002/api/v1")
+    parser.add_argument("--api", default="http://127.0.0.1:8010/api/v1")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 

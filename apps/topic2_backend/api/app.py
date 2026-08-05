@@ -29,7 +29,7 @@ FRONTEND_DIST = Path(__file__).resolve().parents[3] / "apps" / "topic2_frontend"
 # Optional same-origin proxy to the Ultrafast Laser Agent. The Agent remains an
 # enhancement layer: when it is down or the proxy is disabled, only the Agent
 # panel degrades and every Topic2 science flow keeps working.
-AGENT_PROXY_TARGET = os.getenv("TOPIC2_AGENT_PROXY_TARGET", "http://127.0.0.1:8000").strip()
+AGENT_PROXY_TARGET = os.getenv("TOPIC2_AGENT_PROXY_TARGET", "http://127.0.0.1:8011").strip()
 
 
 def _not_found(kind: str, identifier: str) -> HTTPException:

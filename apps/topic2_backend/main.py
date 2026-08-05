@@ -11,7 +11,7 @@ app = create_app()
 
 def main() -> None:
     uvicorn.run(
-        "apps.topic2_backend.main:app", host="127.0.0.1", port=8002, reload=False
+        "apps.topic2_backend.main:app", host="127.0.0.1", port=8010, reload=False
     )
 
 
