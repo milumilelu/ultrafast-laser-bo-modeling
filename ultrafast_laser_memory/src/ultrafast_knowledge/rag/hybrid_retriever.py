@@ -50,11 +50,17 @@ class HybridRetriever:
         started = perf_counter()
         lexical_pool = lexical_top_k * 5 if filters else lexical_top_k
         stage = perf_counter()
-        lexical, _ = apply_metadata_filters_three_way(self.lexical_index.search(query, lexical_pool), filters)
+        lexical_raw = self.lexical_index.search(query, lexical_pool)
+        lexical, _ = apply_metadata_filters_three_way(lexical_raw, filters)
         lexical = lexical[:lexical_top_k]
         lexical_ms = (perf_counter() - stage) * 1000
         stage = perf_counter()
-        vector, _ = apply_metadata_filters_three_way(self.vector_store.query(self.embedding.embed_query(query), vector_top_k, filters), filters)
+        vector_pool = vector_top_k * 5 if filters else vector_top_k
+        vector_raw = self.vector_store.query(
+            self.embedding.embed_query(query), vector_pool, None
+        )
+        vector, _ = apply_metadata_filters_three_way(vector_raw, filters)
+        vector = vector[:vector_top_k]
         vector_ms = (perf_counter() - stage) * 1000
         stage = perf_counter()
         fused = reciprocal_rank_fusion([lexical, vector], fusion_top_k)
@@ -72,6 +78,7 @@ class HybridRetriever:
                 break
         rerank_ms = (perf_counter() - stage) * 1000
         return {
+            "raw_hits": _unique_hits([*lexical_raw, *vector_raw]),
             "lexical_hits": lexical,
             "vector_hits": vector,
             "hits": limited,
@@ -83,3 +90,10 @@ class HybridRetriever:
                 "total": round((perf_counter() - started) * 1000, 3),
             },
         }
+
+
+def _unique_hits(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    unique: dict[str, dict[str, Any]] = {}
+    for hit in hits:
+        unique.setdefault(str(hit["chunk_id"]), hit)
+    return list(unique.values())

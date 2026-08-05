@@ -41,6 +41,17 @@ def _three_way_stats(hits: list[dict[str, Any]], filters: dict[str, Any]) -> dic
     return counts
 
 
+def _pre_filter_stats(pack: dict[str, Any], filters: dict[str, Any]) -> dict[str, int]:
+    waterfall = (pack.get("retrieval_metadata") or {}).get("evidence_waterfall") or {}
+    counts = waterfall.get("three_way")
+    if isinstance(counts, dict):
+        return {
+            key: int(counts.get(key, 0))
+            for key in ("known_match", "unknown", "known_mismatch", "no_filter")
+        }
+    return _three_way_stats(pack.get("hits") or [], filters)
+
+
 def query_rag_relaxed(
     request: dict[str, Any],
     *,
@@ -51,7 +62,7 @@ def query_rag_relaxed(
     filters = dict(request.get("filters") or {})
     material = filters.get(material_key)
     strict = query_rag({**request, "filters": filters})
-    tier_stats = _three_way_stats(strict.get("hits") or [], filters)
+    tier_stats = _pre_filter_stats(strict, filters)
     metadata = dict(strict.get("retrieval_metadata") or {})
     metadata["three_way"] = tier_stats
     if material and _purpose_eligible_count(strict, purpose) == 0:

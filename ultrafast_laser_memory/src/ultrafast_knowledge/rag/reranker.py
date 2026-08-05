@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from ultrafast_knowledge.rag.metadata_filter import enforce_purpose, metadata_for_hit
+from ultrafast_knowledge.rag.metadata_filter import (
+    enforce_purpose,
+    metadata_for_hit,
+    tier_for_hit,
+)
 
 PREFERRED_SECTIONS = {"results", "discussion", "conclusion"}
 
@@ -35,9 +39,12 @@ def rerank_hits(
         if hit.get("review_status") == "rejected" or not enforce_purpose(hit, purpose):
             continue
         metadata = metadata_for_hit(hit)
+        tiers = tier_for_hit(hit, filters) or {}
+        if "known_mismatch" in tiers.values():
+            continue
         score = float(hit.get("score") or 0.0)
         for key, bonus in (("material", 0.12), ("process_type", 0.1), ("component_type", 0.08)):
-            if filters.get(key) and (metadata.get(key) or hit.get(key)) == filters[key]:
+            if filters.get(key) and tiers.get(key) == "known_match":
                 score += bonus
         section_type = hit.get("section_type") or metadata.get("section_type")
         if section_type in priority_sections:

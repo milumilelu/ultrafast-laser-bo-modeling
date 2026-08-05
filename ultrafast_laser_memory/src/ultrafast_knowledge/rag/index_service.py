@@ -7,6 +7,7 @@ from typing import Any
 from ultrafast_knowledge.rag.canonical_document import materialize_rag_document
 from ultrafast_knowledge.rag.embedding import build_embedding_provider
 from ultrafast_knowledge.rag.lexical_index import SQLiteLexicalIndex
+from ultrafast_knowledge.rag.metadata_filter import metadata_for_hit, scope_value_for_hit
 from ultrafast_knowledge.rag.vector_store import SQLiteVectorStore
 from ultrafast_memory.core.config import load_config
 from ultrafast_memory.core.ids import stable_id
@@ -90,7 +91,8 @@ def index_pending_chunks(index_id: str, force: bool = False) -> dict[str, Any]:
             raise ValueError(f"index not found: {index_id}")
         rows = conn.execute(
             """
-            SELECT c.*,p.canonical_title,p.material,p.material_grade,p.process_type,p.component_type
+            SELECT c.*,p.canonical_title,p.material,p.material_grade,p.process_type,
+                   p.component_type,p.primary_material,p.primary_material_grade,p.primary_process
             FROM literature_chunk c JOIN literature_paper p ON p.paper_id=c.paper_id
             WHERE c.active=1
             """
@@ -110,18 +112,7 @@ def index_pending_chunks(index_id: str, force: bool = False) -> dict[str, Any]:
         or existing[row["chunk_id"]]["content_hash"] != row["content_hash"]
     ]
     skipped = len(rows) - len(pending)
-    lexical_entries = [
-        {
-            "chunk_id": row["chunk_id"], "content": row["content"],
-            "title": row.get("canonical_title") or "",
-            "material": row.get("material") or "",
-            "material_grade": row.get("material_grade") or "",
-            "process_type": row.get("process_type") or "",
-            "component_type": row.get("component_type") or "",
-            "section_title": row.get("section_title") or "",
-        }
-        for row in pending
-    ]
+    lexical_entries = [_lexical_entry(row) for row in pending]
     lexical_index = SQLiteLexicalIndex()
     if lexical_entries:
         lexical_index.upsert(lexical_entries)
@@ -130,7 +121,9 @@ def index_pending_chunks(index_id: str, force: bool = False) -> dict[str, Any]:
     if pending:
         try:
             provider = _embedding_for_index(dict(index))
-            vectors = provider.embed_documents([row["content"] for row in pending])
+            vectors = provider.embed_documents(
+                [entry["content"] for entry in lexical_entries]
+            )
             if len(vectors) != len(pending):
                 raise RuntimeError("embedding provider returned an unexpected vector count")
             vector_entries = [
@@ -191,6 +184,45 @@ def index_pending_chunks(index_id: str, force: bool = False) -> dict[str, Any]:
         "embedding_provider": index["embedding_provider"],
         "embedding_error_type": type(embedding_error).__name__ if embedding_error else None,
         "lexical_only_entry_count": int(lexical_only),
+    }
+
+
+def _index_text(value: Any) -> str:
+    if isinstance(value, dict):
+        return " ".join(
+            part
+            for key, item in value.items()
+            for part in (str(key).strip(), str(item).strip())
+            if part
+        )
+    if isinstance(value, list):
+        return " ".join(str(item).strip() for item in value if str(item).strip())
+    return str(value or "").strip()
+
+
+def _lexical_entry(row: dict[str, Any]) -> dict[str, Any]:
+    metadata = metadata_for_hit(row)
+    material = _index_text(scope_value_for_hit(row, "material"))
+    material_grade = _index_text(scope_value_for_hit(row, "material_grade"))
+    process_type = _index_text(scope_value_for_hit(row, "process_type"))
+    title = _index_text(metadata.get("title") or row.get("canonical_title"))
+    content = _index_text(row.get("content"))
+    enriched_content = "\n".join(
+        part
+        for part in (title, material, material_grade, process_type, content)
+        if part
+    )
+    return {
+        "chunk_id": row["chunk_id"],
+        "content": enriched_content,
+        "title": title,
+        "material": material,
+        "material_grade": material_grade,
+        "process_type": process_type,
+        "component_type": _index_text(
+            metadata.get("component_type") or row.get("component_type")
+        ),
+        "section_title": _index_text(row.get("section_title")),
     }
 
 

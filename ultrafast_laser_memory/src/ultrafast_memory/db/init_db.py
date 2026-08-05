@@ -525,6 +525,21 @@ CREATE INDEX IF NOT EXISTS idx_literature_mention_paper
 ON literature_mention(paper_id);
 CREATE INDEX IF NOT EXISTS idx_literature_mention_canonical
 ON literature_mention(canonical_id, role);
+CREATE TABLE IF NOT EXISTS literature_metadata_backfill (
+    extractor_version TEXT NOT NULL,
+    paper_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    previous_metadata_json TEXT,
+    error_type TEXT,
+    error_message TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT NOT NULL,
+    PRIMARY KEY(extractor_version, paper_id)
+);
+CREATE INDEX IF NOT EXISTS idx_literature_metadata_backfill_run
+ON literature_metadata_backfill(run_id, status);
 CREATE TABLE IF NOT EXISTS literature_section (
     section_id TEXT PRIMARY KEY,
     paper_id TEXT NOT NULL,

@@ -33,7 +33,6 @@ def test_new_data_rebuilds_model_and_recommendation(
         {
             "scope": sic_fs_scope,
             "machine_bounds": machine_bounds,
-            "evidence": [],
             "n_candidates": 100,
             "random_seed": 42,
         }

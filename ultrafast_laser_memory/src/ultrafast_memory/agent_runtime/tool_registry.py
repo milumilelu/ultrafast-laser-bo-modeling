@@ -5,11 +5,6 @@ from typing import Any
 
 from ultrafast_agent.runtime import ToolContract, ToolRegistry
 from ultrafast_domain.process import ParameterValue
-from ultrafast_domain.process.recommendation import ProcessRecommendation
-from ultrafast_integrations.storage.process_recommendation_repository import (
-    ProcessRecommendationRepository,
-)
-from ultrafast_integrations.storage.read_models import list_bo_training_samples
 from ultrafast_knowledge.governance_bootstrap.service import (
     bootstrap_external_knowledge as bootstrap_service,
 )
@@ -24,12 +19,9 @@ from ultrafast_memory.equipment.bounds import (
     safety_bounds_from_equipment,
 )
 from ultrafast_memory.ingestion.pipeline import ingest_file
-from ultrafast_memory.process_learning import ProcessLearningService
 from ultrafast_memory.process_memory import ProcessMemorySearchService
-from ultrafast_memory.process_workflow.closure import quality_decision
-from ultrafast_memory.process_workflow.repository import ProcessWorkflowRepository
 from ultrafast_memory.reports.task_report_service import TaskReportService
-from ultrafast_memory.trial.service import TrialApplicationService
+from ultrafast_memory.topic2_gateway import Topic2ProcessGateway
 
 TOOL_REGISTRY_VERSION = "v33-open-agent-human-governed-memory-1"
 
@@ -484,38 +476,78 @@ class RecommendationAuthorityPolicy:
         }
 
 
-def _recommend_bo(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-    from ultrafast_bo.application.compatibility import LegacyBOCompatibilityAdapter
-    from ultrafast_memory.bo.bo_engine_adapter import build_approval_verifier
+def _topic2_gateway(context: dict[str, Any]) -> Topic2ProcessGateway:
+    injected = context.get("_topic2_gateway")
+    return injected if injected is not None else Topic2ProcessGateway()
 
+
+def _recommend_bo(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     equipment = _normalize_equipment(
         payload.get("equipment_context") or _equipment_snapshot(context)
     )
-    safety_bounds = safety_bounds_from_equipment(equipment)
-    raw = LegacyBOCompatibilityAdapter().recommend(
-        _legacy_task(context, payload.get("task_context")), list_bo_training_samples(),
-        {**equipment, "machine_bounds": safety_bounds},
-        payload.get("approved_priors") or [],
-        approval_verifier=build_approval_verifier(),
-    )
-    authority = RecommendationAuthorityPolicy.assess(raw, context)
-    raw_parameters = raw.get("parameters") or raw.get("candidate") \
-        or raw.get("recommended_parameters") or {}
-    parameters = raw_parameters if authority["support_status"] == "supported" else {}
-    status = (
-        "success" if authority["support_status"] == "supported" else "insufficient_data"
-    )
+    request = payload.get("topic2_optimization_request")
+    if not isinstance(request, dict):
+        return _parameter_result(
+            status="insufficient_data",
+            parameters={},
+            source_type="bo",
+            source_refs=[],
+            data_support={
+                "support_status": "insufficient",
+                "model_mode": "topic2_contract_required",
+                "validated": False,
+            },
+            uncertainty={},
+            limitations=[
+                (
+                    "BO 只能由 Topic2 主应用执行；缺少 canonical "
+                    "topic2_optimization_request，未调用旧版 sidecar BO。"
+                )
+            ],
+            evidence_level="insufficient",
+            authority_level="topic2_process_owner",
+            equipment=equipment,
+            variables=list(payload.get("variables") or []),
+            validated=False,
+            allowed_for_trial=False,
+            allowed_for_formal_process=False,
+        )
+    forbidden = {"evidence", "prior_spec", "approved_priors"}.intersection(request)
+    if forbidden:
+        return {
+            "status": "validation_error",
+            "summary": "Topic2 BO 请求包含未治理 prior/evidence 字段。",
+            "invalid_fields": sorted(forbidden),
+            "allowed_for_trial": False,
+            "allowed_for_formal_process": False,
+        }
+    raw = _topic2_gateway(context).recommend(request)
+    parameters = dict(raw.get("recommended_parameters") or {})
+    authority = {
+        "support_status": "supported",
+        "model_mode": "topic2_owned_bo",
+        "matched_sample_count": None,
+        "effective_sample_count": None,
+        "context_match_score": 1.0,
+        "model_validation": {},
+        "uncertainty_calibrated": bool(raw.get("uncertainty")),
+        "validated": True,
+        "allowed_for_trial": True,
+        "allowed_for_formal_process": _verified_trial_unlocked(context),
+        "run_id": raw.get("run_id"),
+        "recommendation_id": raw.get("recommendation_id"),
+    }
     return _parameter_result(
-        status=status,
+        status="success",
         parameters=parameters, source_type="bo",
-        source_refs=list(raw.get("source_refs") or raw.get("sample_ids") or []),
+        source_refs=[str(raw["run_id"])] if raw.get("run_id") else [],
         data_support=authority,
         uncertainty=raw.get("uncertainty") or {}, limitations=list(raw.get("limitations") or []),
-        evidence_level=authority["support_status"],
-        authority_level=f"bo_{authority['model_mode']}",
+        evidence_level="supported",
+        authority_level="topic2_owned_bo",
         equipment=equipment, variables=list(payload.get("variables") or parameters),
-        validated=authority["validated"],
-        allowed_for_trial=authority["allowed_for_trial"],
+        validated=True,
+        allowed_for_trial=True,
         allowed_for_formal_process=authority["allowed_for_formal_process"],
     )
 
@@ -610,114 +642,21 @@ def _recommend_process_parameters(
 def _persist_parameter_recommendation(
     result: dict[str, Any], payload: dict[str, Any], context: dict[str, Any],
 ) -> dict[str, Any]:
-    """Version an executable candidate; persistence failure never invents authority."""
-    task = dict(payload.get("task_context") or _task(context))
-    material = task.get("material")
-    if isinstance(material, dict):
-        material = material.get("name")
-    geometry = task.get("geometry") if isinstance(task.get("geometry"), dict) else {}
-    process_type = (
-        task.get("process_type")
-        or task.get("process_intent")
-        or task.get("task_type")
-        or geometry.get("feature_type")
-    )
-    if not material or not process_type:
+    """Expose ownership status without writing an Agent-side process database."""
+    support = dict(result.get("data_support") or {})
+    if result.get("selected_source") == "bo" and support.get("recommendation_id"):
         return {
             **result,
-            "persistence_status": "not_persisted",
-            "persistence_warnings": [
-                "缺少 material 或 process_type；参数仍保留Tool来源，但未创建正式推荐版本。"
-            ],
-        }
-    process_parameters = result.get("process_parameters") or {}
-    strategy_parameters = result.get("strategy_parameters") or {}
-    values: dict[str, Any] = {}
-    metadata: dict[str, dict[str, Any]] = {}
-    for group_name, group in (
-        ("process_parameter", process_parameters),
-        ("strategy_parameter", strategy_parameters),
-    ):
-        for name, parameter in group.items():
-            details = parameter if isinstance(parameter, dict) else {"value": parameter}
-            if details.get("value") is None:
-                continue
-            values[str(name)] = details["value"]
-            metadata[str(name)] = {**details, "parameter_group": group_name}
-    if not values:
-        return result
-    equipment = _normalize_equipment(payload.get("equipment_context") or _equipment_snapshot(context))
-    fixed = dict(equipment.get("fixed_conditions") or {})
-    selected_source = str(result.get("selected_source") or result.get("source_type") or "unknown")
-    optimized = dict(values) if selected_source == "bo" else {}
-    fixed_recipe = dict(fixed)
-    complete_recipe = {**fixed_recipe, **values}
-    try:
-        repository = ProcessRecommendationRepository()
-        task_id = str(task.get("task_id") or context.get("session_id") or "task")
-        now = utc_now_iso()
-        iteration = repository.next_iteration(task_id)
-        source_refs = tuple(dict.fromkeys(
-            str(ref)
-            for provenance in result.get("provenance") or []
-            for ref in provenance.get("source_refs") or []
-        ))
-        recommendation = ProcessRecommendation(
-            recommendation_id=stable_id("recommendation", task_id, iteration, values, now),
-            task_id=task_id,
-            workflow_id=str(context.get("workflow_id") or context.get("session_id") or task_id),
-            iteration_number=iteration,
-            parent_recommendation_id=payload.get("parent_recommendation_id"),
-            process_type=str(process_type),
-            material=str(material),
-            component_type=task.get("component_type"),
-            stage="trial_cut",
-            complete_recipe=complete_recipe,
-            parameter_metadata=metadata,
-            optimized_parameters=optimized,
-            fixed_parameters=fixed_recipe,
-            forbidden_parameters={},
-            predictions=dict(result.get("predictions") or {}),
-            constraints={
-                "machine_bounds": safety_bounds_from_equipment(equipment),
-                "process_plan": payload.get("process_plan") or {},
-            },
-            recommendation_source=(
-                "bo_parameter_recommendation"
-                if selected_source == "bo"
-                else "reviewed_rag_prior"
-            ),
-            source_run_id=None,
-            confidence={
-                "data_support": result.get("data_support") or {},
-                "uncertainty": result.get("uncertainty") or {},
-            },
-            model_version=(result.get("data_support") or {}).get("model_version"),
-            dataset_version=(result.get("data_support") or {}).get("dataset_version"),
-            search_space_version=f"equipment-revision:{equipment.get('revision_id') or 'unknown'}",
-            objective_version=str(task.get("objective_version") or "1.0"),
-            constraint_version=str(task.get("constraint_version") or "1.0"),
-            evidence_ids=source_refs if selected_source == "reviewed_rag" else (),
-            prior_ids=(),
-            status="ready_for_trial",
-            created_at=now,
-            expires_at=payload.get("expires_at"),
-        )
-        repository.save(recommendation)
-    except Exception as exc:  # noqa: BLE001 - recommendation remains a valid Tool observation
-        return {
-            **result,
-            "persistence_status": "not_persisted",
-            "persistence_warnings": [
-                f"推荐版本持久化失败：{type(exc).__name__}；参数权限未提升。"
-            ],
+            "recommendation_id": support["recommendation_id"],
+            "recommendation_status": "ready_for_trial",
+            "persistence_status": "persisted_by_topic2",
         }
     return {
         **result,
-        "recommendation_id": recommendation.recommendation_id,
-        "recommendation_iteration": recommendation.iteration_number,
-        "recommendation_status": recommendation.status,
-        "persistence_status": "persisted",
+        "persistence_status": "observation_only",
+        "persistence_warnings": [
+            "Agent 仅保留本轮证据观察；正式推荐只由 Topic2 主应用持久化。"
+        ],
     }
 
 
@@ -1017,9 +956,25 @@ def _normalize_equipment(equipment: dict[str, Any]) -> dict[str, Any]:
 
 
 def _manage_trial(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-    service = TrialApplicationService()
     operation = str(payload.get("operation") or "get")
     task_id = str(payload.get("task_id") or context.get("session_id") or "task")
+    gateway = _topic2_gateway(context)
+    workflow_id = str(
+        payload.get("workflow_id")
+        or payload.get("trial_plan_id")
+        or stable_id("trial", task_id)
+    )
+    if operation == "get":
+        try:
+            result = gateway.workflow(workflow_id)
+        except Exception as exc:  # noqa: BLE001 - boundary failure is a safe block
+            return {
+                "status": "blocked",
+                "summary": f"Topic2 试切状态不可用：{type(exc).__name__}",
+            }
+        return {"status": "success", "summary": "已读取 Topic2 试切状态。", "result": result}
+
+    data = {key: value for key, value in payload.items() if key != "operation"}
     if operation == "create":
         if isinstance(payload.get("trial"), dict):
             return {
@@ -1063,20 +1018,35 @@ def _manage_trial(payload: dict[str, Any], context: dict[str, Any]) -> dict[str,
                 "missing": missing_design,
             }
         equipment = _equipment_snapshot(context)
-        result = service.create_plan(task_id, {
-            **payload, "trial_mode": payload.get("trial_mode") or "simple_trial_cut",
-            "task_spec": _legacy_task(context),
-            "machine_bounds": safety_bounds_from_equipment(equipment),
-            "approved_parameter_candidates": approved_candidates,
-            "plan_definition": plan_definition,
-        })
-    elif operation == "get":
-        result = service.get_plan(str(payload["trial_plan_id"]))
+        data.update(
+            {
+                "trial_mode": payload.get("trial_mode") or "simple_trial_cut",
+                "task_spec": _legacy_task(context),
+                "machine_bounds": safety_bounds_from_equipment(equipment),
+                "approved_parameter_candidates": approved_candidates,
+                "plan_definition": plan_definition,
+            }
+        )
     elif operation == "start":
         if not context.get("human_approved"):
             return {"status": "blocked", "summary": "开始真实试切需要本次明确确认。", "required": "scoped_user_approval"}
-        plan = service.get_plan(str(payload["trial_plan_id"]))
-        matrix = list(plan.get("parameter_matrix") or [])
+        try:
+            workflow = gateway.workflow(workflow_id)
+        except Exception as exc:  # noqa: BLE001 - missing owner state fails closed
+            return {
+                "status": "blocked",
+                "summary": f"Topic2 试切方案不可用：{type(exc).__name__}",
+            }
+        history = list((workflow.get("payload") or {}).get("history") or [])
+        create_data = next(
+            (
+                event.get("data") or {}
+                for event in history
+                if event.get("operation") == "create"
+            ),
+            {},
+        )
+        matrix = list(create_data.get("approved_parameter_candidates") or [])
         try:
             candidate_index = int(payload.get("candidate_index") or 0)
             approved_parameters = matrix[candidate_index]
@@ -1086,23 +1056,31 @@ def _manage_trial(payload: dict[str, Any], context: dict[str, Any]) -> dict[str,
                 "summary": "试切方案中没有对应的已审核参数候选，未启动执行。",
                 "invalid_field": "candidate_index",
             }
-        result = service.start_execution(str(payload["trial_plan_id"]), {
-            **payload,
-            "actual_parameters": dict(approved_parameters),
-        })
-    elif operation == "record_result":
-        result = service.create_result(str(payload["execution_id"]), payload)
-    elif operation == "evaluate":
-        result = service.evaluate(str(payload["result_id"]), payload)
-    elif operation == "close":
-        result = {"trial_plan_id": payload.get("trial_plan_id"), "closed": True,
-                  "reason": payload.get("reason") or "agent_decision"}
-    else:
+        data["actual_parameters"] = dict(approved_parameters)
+    elif operation not in {"record_result", "evaluate", "close"}:
         return {"status": "validation_error", "summary": f"不支持的试切操作：{operation}"}
+
+    try:
+        result = gateway.workflow_command(
+            {
+                "workflow_id": workflow_id,
+                "task_id": task_id,
+                "phase": "trial",
+                "operation": operation,
+                "expected_version": payload.get("expected_version"),
+                "human_approved": bool(context.get("human_approved")),
+                "data": data,
+            }
+        )
+    except Exception as exc:  # noqa: BLE001 - owner rejection must not be bypassed
+        return {
+            "status": "blocked",
+            "summary": f"Topic2 拒绝试切状态变更：{type(exc).__name__}",
+        }
     warnings = list(result.get("warnings") or []) if isinstance(result, dict) else []
     if payload.get("iteration") and payload.get("recommended_budget") and int(payload["iteration"]) >= int(payload["recommended_budget"]):
         warnings.append("已达到建议试切预算；这是规划提示，不会强制终止任务。")
-    return {"status": "success", "summary": f"试切操作 {operation} 已完成。", "result": result, "warnings": warnings}
+    return {"status": "success", "summary": f"试切操作 {operation} 已由 Topic2 记录。", "result": result, "warnings": warnings}
 
 
 def _approved_trial_candidates_from_observations(
@@ -1148,23 +1126,21 @@ def _approved_formal_window_from_observations(
         observed_result_id = str(result.get("result_id") or "")
         if trial_result_id and observed_result_id != trial_result_id:
             continue
-        try:
-            service = TrialApplicationService()
-            trial_result = service.repository.get_result(observed_result_id)
-            execution = service.repository.get_execution(str(trial_result["execution_id"]))
-        except Exception:  # noqa: BLE001 - missing persisted trial evidence means no release
-            return {}
-        actual = execution.get("actual_parameters")
+        actual = result.get("approved_parameters") or decision.get("approved_parameters")
         return dict(actual) if isinstance(actual, dict) else {}
     return {}
 
 
 def _manage_process(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-    repo = ProcessWorkflowRepository()
     operation = str(payload.get("operation") or "prepare")
-    now = utc_now_iso()
     task_id = str(payload.get("task_id") or context.get("session_id") or "task")
-    equipment = context.get("equipment_snapshot") or build_machine_bounds()
+    workflow_id = str(
+        payload.get("workflow_id")
+        or payload.get("plan_id")
+        or stable_id("formal", task_id)
+    )
+    gateway = _topic2_gateway(context)
+    data = {key: value for key, value in payload.items() if key != "operation"}
     if operation == "prepare":
         trial_result_id = str(payload.get("trial_result_id") or "")
         approved_window = _approved_formal_window_from_observations(
@@ -1178,79 +1154,55 @@ def _manage_process(payload: dict[str, Any], context: dict[str, Any]) -> dict[st
                 ),
                 "required_observation": "manage_trial.evaluate.formal_process_decision.unlocked",
             }
-        plan = {
-            "plan_id": str(payload.get("plan_id") or stable_id("fplan", task_id, now)),
-            "task_id": task_id, "trial_result_id": payload.get("trial_result_id"),
-            "parameter_recommendation_id": payload.get("parameter_recommendation_id"),
-            "equipment_revision": str(payload.get("equipment_revision") or equipment.get("revision_id") or "unknown"),
-            "approved_window": approved_window,
-            "toolpath": payload.get("toolpath") or {}, "monitoring_plan": payload.get("monitoring_plan") or {},
-            "stop_conditions": payload.get("stop_conditions") or [], "release_status": "prepared", "created_at": now,
-        }
-        return {"status": "success", "summary": "正式加工方案已准备，尚未启动设备。", "result": repo.save_plan(plan)}
-    if operation == "start":
-        if not context.get("human_approved"):
-            return {"status": "blocked", "summary": "开始真实正式加工需要本次明确确认。", "required": "scoped_user_approval"}
-        plan_id = str(payload["plan_id"])
-        plan = repo.get_plan(plan_id)
-        if not plan:
-            return {"status": "validation_error", "summary": "未找到正式加工方案。"}
-        execution = {
-            "execution_id": str(payload.get("execution_id") or stable_id("fexec", plan_id, now)),
-            "plan_id": plan_id, "actual_parameters": plan.get("approved_window") or {},
-            "actual_path": payload.get("actual_path") or plan.get("toolpath") or {},
-            "runtime_log": {"checkpoints": []}, "started_at": now, "finished_at": None, "status": "running",
-        }
-        repo.set_plan_status(plan_id, "released")
-        return {"status": "success", "summary": "已记录本次确认并启动正式加工执行。", "result": repo.save_execution(execution)}
-    if operation == "record_checkpoint":
-        execution = repo.get_execution(str(payload["execution_id"]))
-        if not execution:
-            return {"status": "validation_error", "summary": "未找到正式加工执行记录。"}
-        observation = payload.get("observation") or {k: v for k, v in payload.items() if k not in {"operation", "execution_id"}}
-        unsafe = bool(payload.get("unsafe") or payload.get("equipment_alarm"))
-        checkpoint = {
-            "checkpoint_id": str(payload.get("checkpoint_id") or stable_id("checkpoint", execution["execution_id"], now)),
-            "execution_id": execution["execution_id"], "checkpoint_type": str(payload.get("checkpoint_type") or "progress"),
-            "progress_percent": payload.get("progress_percent"), "observation": observation,
-            "decision": "pause_for_safety" if unsafe else str(payload.get("decision") or "agent_review_required"), "created_at": now,
-        }
-        repo.save_checkpoint(checkpoint)
-        return {"status": "blocked" if unsafe else "success",
-                "summary": "检测到明确安全信号，已建议暂停。" if unsafe else "加工 checkpoint 已记录，主 Agent 可自由调整、继续或回退试切。",
-                "result": checkpoint}
+        data["approved_window"] = approved_window
+    if operation == "start" and not context.get("human_approved"):
+        return {"status": "blocked", "summary": "开始真实正式加工需要本次明确确认。", "required": "scoped_user_approval"}
     if operation == "record_result":
-        execution_id = str(payload["execution_id"])
         measurements = payload.get("measurements") or {}
-        required = list(payload.get("required_metrics") or [])
-        constraints = dict(payload.get("constraint_results") or {})
-        decision = quality_decision(required, measurements, constraints)
-        inspection = {
-            "inspection_id": str(payload.get("inspection_id") or stable_id("inspection", execution_id, now)),
-            "execution_id": execution_id, "measurement_plan": {"required_metrics": required},
-            "measurements": measurements, "defects": payload.get("defects") or [], "files": payload.get("files") or [],
-            "completeness_status": "INCOMPLETE_DATA" if decision["missing_metrics"] else "complete", "created_at": now,
+        if not isinstance(measurements, dict) or not measurements:
+            return {
+                "status": "insufficient_data",
+                "summary": "正式加工结果缺少测量事实，未记录空结果。",
+                "missing": ["measurements"],
+            }
+    if operation not in {
+        "prepare",
+        "start",
+        "record_checkpoint",
+        "record_result",
+        "complete",
+        "abort",
+    }:
+        return {"status": "validation_error", "summary": f"不支持的正式加工操作：{operation}"}
+    try:
+        result = gateway.workflow_command(
+            {
+                "workflow_id": workflow_id,
+                "task_id": task_id,
+                "phase": "formal",
+                "operation": operation,
+                "expected_version": payload.get("expected_version"),
+                "human_approved": bool(context.get("human_approved")),
+                "data": data,
+            }
+        )
+    except Exception as exc:  # noqa: BLE001 - process owner rejection fails closed
+        return {
+            "status": "blocked",
+            "summary": f"Topic2 拒绝正式加工状态变更：{type(exc).__name__}",
         }
-        repo.save_inspection(inspection)
-        public_decision = "INCOMPLETE_DATA" if decision["missing_metrics"] else ("FAIL" if decision["failed_metrics"] else "PASS")
-        quality = {
-            "quality_decision_id": stable_id("quality", inspection["inspection_id"], now),
-            "inspection_id": inspection["inspection_id"], "decision": public_decision,
-            "passed_metrics": decision["passed_metrics"], "failed_metrics": decision["failed_metrics"],
-            "missing_metrics": decision["missing_metrics"], "basis": constraints,
-            "reviewer_comment": payload.get("reviewer_comment"), "created_at": now,
-        }
-        repo.save_quality_decision(quality)
-        return {"status": "insufficient_data" if public_decision == "INCOMPLETE_DATA" else "success",
-                "summary": "检测数据不完整，需要补充测量；未判定为失败。" if public_decision == "INCOMPLETE_DATA" else f"质量评价：{public_decision}。",
-                "result": {"inspection": inspection, "quality": quality}}
-    if operation in {"complete", "abort"}:
-        execution = repo.get_execution(str(payload["execution_id"]))
-        if not execution:
-            return {"status": "validation_error", "summary": "未找到正式加工执行记录。"}
-        execution.update({"status": "completed" if operation == "complete" else "aborted", "finished_at": now})
-        return {"status": "success", "summary": f"正式加工已{('完成' if operation == 'complete' else '中止')}。", "result": repo.update_execution(execution)}
-    return {"status": "validation_error", "summary": f"不支持的正式加工操作：{operation}"}
+    unsafe = operation == "record_checkpoint" and bool(
+        payload.get("unsafe") or payload.get("equipment_alarm")
+    )
+    return {
+        "status": "blocked" if unsafe else "success",
+        "summary": (
+            "检测到明确安全信号；Topic2 已记录 checkpoint，需人工处置。"
+            if unsafe
+            else f"正式加工操作 {operation} 已由 Topic2 记录。"
+        ),
+        "result": result,
+    }
 
 
 def _record_result(payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
@@ -1265,10 +1217,44 @@ def _record_result(payload: dict[str, Any], context: dict[str, Any]) -> dict[str
             "missing": ["measurements_or_observations"],
         }
     session_id = str(context["session_id"])
+    task_id = str(payload.get("task_id") or session_id)
+    now = utc_now_iso()
+    facts = {
+        key: value
+        for key, value in {
+            "measurements": measurements or {},
+            "defects": defects,
+            "operator_note": note,
+            "attachments": attachments,
+            "actual_parameters": payload.get("actual_parameters") or {},
+        }.items()
+        if value
+    }
+    record = {
+        "observation_id": str(
+            payload.get("observation_id")
+            or stable_id("observation", task_id, facts, now)
+        ),
+        "task_id": task_id,
+        "recommendation_id": payload.get("recommendation_id"),
+        "run_id": payload.get("run_id"),
+        "observation_type": str(payload.get("observation_type") or "process_result"),
+        "facts": facts,
+        "observed_at": str(payload.get("observed_at") or now),
+        "review_status": "pending",
+        "source": "agent_sidecar_observation",
+    }
+    try:
+        record = _topic2_gateway(context).save_observation(record)
+    except Exception as exc:  # noqa: BLE001 - never fork process truth on gateway failure
+        return {
+            "status": "blocked",
+            "summary": f"Topic2 未接收加工事实：{type(exc).__name__}",
+            "recorded": None,
+            "automatic_promotions": [],
+        }
     warnings: list[str] = []
     count = 0
-    learning = ProcessLearningService().record(payload, context)
-    record = learning["result_record"]
     try:
         state = get_session_state(session_id)
         observations = list(state.get("agent_observations_json") or [])
@@ -1277,17 +1263,16 @@ def _record_result(payload: dict[str, Any], context: dict[str, Any]) -> dict[str
         count = len(observations)
     except Exception as exc:  # noqa: BLE001 - front task outranks archival persistence
         warnings.append(f"会话结果投影更新失败：{type(exc).__name__}")
-    bo_candidate = learning["bo_training_candidate"]
     return {
         "status": "partial" if warnings else "success",
         "summary": (
-            "加工事实已记录；量化数据和经验仅形成待审核候选，未自动晋升。"
+            "加工事实已由 Topic2 记录；仅形成待审核观察，未自动晋升。"
         ),
         "recorded": record,
         "observation_count": count,
-        "bo_data_eligibility": bo_candidate["eligibility"],
-        "bo_training_candidate": bo_candidate,
-        "knowledge_candidates": learning["knowledge_candidates"],
+        "bo_data_eligibility": "pending_review",
+        "bo_training_candidate": None,
+        "knowledge_candidates": [],
         "automatic_promotions": [],
         "warnings": warnings,
     }

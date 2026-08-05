@@ -57,7 +57,7 @@ def detect_material_candidates(sections: list[LiteratureSectionData]) -> list[Ma
                     confidence=RULE_CONFIDENCE,
                 )
                 mentions.append(mention)
-    return _dedupe_by_canonical_page(mentions)
+    return _dedupe_by_occurrence(mentions)
 
 
 def detect_process_candidates(sections: list[LiteratureSectionData]) -> list[ProcessMention]:
@@ -83,14 +83,26 @@ def detect_process_candidates(sections: list[LiteratureSectionData]) -> list[Pro
                         confidence=RULE_CONFIDENCE,
                     )
                 )
-    return _dedupe_by_canonical_page(mentions)
+    return _dedupe_by_occurrence(mentions)
 
 
-def _dedupe_by_canonical_page(mentions: list[Any]) -> list[Any]:
-    seen: set[tuple[str, int | None]] = set()
+def _dedupe_by_occurrence(mentions: list[Any]) -> list[Any]:
+    """Remove only duplicate detections of the same source occurrence.
+
+    A canonical material/process can legitimately appear more than once on one
+    page.  Page-level deduplication erased distinct evidence spans and sections.
+    """
+    seen: set[tuple[str, int | None, str | None, tuple[int, int] | None]] = set()
     result: list[Any] = []
     for mention in mentions:
-        key = (mention.canonical_material_id if hasattr(mention, "canonical_material_id") else mention.canonical_process_id, mention.page)
+        key = (
+            mention.canonical_material_id
+            if hasattr(mention, "canonical_material_id")
+            else mention.canonical_process_id,
+            mention.page,
+            mention.section_id,
+            mention.evidence_span,
+        )
         if key in seen:
             continue
         seen.add(key)

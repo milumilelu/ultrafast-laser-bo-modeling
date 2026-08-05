@@ -102,7 +102,11 @@ export function ModelingPage() {
     }
     setTraining(null, null, true)
     topic2Api
-      .trainModels(scope)
+      .trainModels(
+        scope,
+        modelPolicy?.candidate_models ?? null,
+        modelPolicy?.run_id ?? null,
+      )
       .then((result) => {
         setTraining(result)
         setActiveRun(result.run_id)
@@ -115,7 +119,7 @@ export function ModelingPage() {
       .catch((error) =>
         setTraining(null, error instanceof Error ? error.message : '模型训练失败'),
       )
-  }, [context, setTraining, setActiveRun, setActiveModel, setSelection, updateTask])
+  }, [context, modelPolicy, setTraining, setActiveRun, setActiveModel, setSelection, updateTask])
 
   const handleManualSelect = useCallback(
     (modelName: string) => {

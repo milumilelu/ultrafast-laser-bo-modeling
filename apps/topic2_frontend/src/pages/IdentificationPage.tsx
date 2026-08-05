@@ -47,7 +47,6 @@ export function IdentificationPage() {
   const context = useTaskContextStore((state) => state.context)
   const setQuickActions = usePageContextStore((state) => state.setQuickActions)
   const { dataProfile } = useScienceStore()
-  const scientificPack = useScienceStore((state) => state.scientificPack)
   const { gates, loading, experiments } = useScopeExperiments()
 
   const [mode, setMode] = useState<Mode>('raw')
@@ -119,7 +118,8 @@ export function IdentificationPage() {
     }
     const rows = experiments.map((row) => ({ ...row }) as unknown as Record<string, unknown>)
     const devicePropertiesPayload: Record<string, { value: number; unit: string }> = {}
-    // 设备档案（新建设备时配置）优先；缺失项从共享科学知识（阈值/材料属性候选）自动推导
+    // 物理输入只能来自已持久化设备档案。Scientific/RAG 输出是待审核知识，
+    // 前端不得把它直接提升为设备参数。
     const spotDiameter = profileProperties?.spot_diameter_um
     const spotDefinition = profileProperties?.spot_definition
     if (typeof spotDiameter === 'number' && typeof spotDefinition === 'string' && spotDefinition) {
@@ -146,33 +146,6 @@ export function IdentificationPage() {
         unit: 'J/cm2',
       }
     }
-    // 知识包自动推导（仅填补档案缺失）
-    const knowledgeCandidates = (
-      (scientificPack?.knowledge?.candidates as unknown[] | undefined) ?? []
-    ) as { type?: string; property?: string | null; value?: number | null; unit?: string | null }[]
-    for (const candidate of knowledgeCandidates) {
-      if (candidate.value == null || !candidate.unit) continue
-      if (
-        candidate.type === 'threshold' &&
-        candidate.property === 'ablation_threshold' &&
-        !devicePropertiesPayload.ablation_threshold_J_m2
-      ) {
-        devicePropertiesPayload.ablation_threshold_J_m2 = {
-          value: candidate.value,
-          unit: candidate.unit,
-        }
-      }
-      if (
-        candidate.type === 'material_property' &&
-        candidate.property === 'thermal_diffusivity' &&
-        !devicePropertiesPayload.thermal_diffusivity_m2_s
-      ) {
-        devicePropertiesPayload.thermal_diffusivity_m2_s = {
-          value: candidate.value,
-          unit: candidate.unit,
-        }
-      }
-    }
     setV2Loading(true)
     setV2Error(null)
     agentApi
@@ -187,7 +160,7 @@ export function IdentificationPage() {
         setV2Error(error instanceof Error ? error.message : '参数辨识 V2 失败'),
       )
       .finally(() => setV2Loading(false))
-  }, [context, experiments, mode, profileProperties, scientificPack])
+  }, [context, experiments, mode, profileProperties])
 
   const featureBuild = v2Result?.feature_build
 
@@ -242,7 +215,7 @@ export function IdentificationPage() {
               <div className="muted" style={{ marginTop: 4 }}>
                 设备档案未配置 1/e² 光斑定义——仅涉及光斑的物理特征（peak_fluence /
                 normalized_fluence / pulse_overlap 等）不可用；**其余特征与 raw 模式照常运行**，
-                不阻塞辨识。这些属性也可由工艺任务分析提炼并审核后自动使用。
+                不阻塞辨识。科学分析候选不会在浏览器中直接转成设备参数；须经审核并写入设备档案后使用。
               </div>
             )}
           </div>

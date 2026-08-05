@@ -28,11 +28,19 @@ export function taskContextToScope(context: TaskContextState): TaskScope {
   const target = objectiveToTarget(context.objective)
   if (!target) throw new IncompleteTaskContextError(['加工目标'])
   return {
+    task_context_id: context.taskContextId,
+    task_context_version: context.version,
     material,
+    material_grade: context.materialGrade,
     laser_type: laserType,
     equipment_id: equipmentId,
     geometry_type: PROCESS_TASK_CANONICAL[processType],
     target,
+    process_parameters: { ...context.processParams },
+    device_properties: {
+      ...context.deviceProperties,
+      equipment_profile_id: context.equipmentId,
+    },
   }
 }
 

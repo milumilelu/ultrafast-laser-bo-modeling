@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import httpx
@@ -15,11 +16,13 @@ class Topic2ClientError(RuntimeError):
 class Topic2Client:
     def __init__(
         self,
-        base_url: str = "http://127.0.0.1:8002",
+        base_url: str | None = None,
         client: Any | None = None,
         timeout: float = 30.0,
     ):
-        self.base_url = base_url.rstrip("/")
+        self.base_url = (
+            base_url or os.getenv("TOPIC2_API_URL", "http://127.0.0.1:8010")
+        ).rstrip("/")
         self._client = client or httpx.Client(base_url=self.base_url, timeout=timeout)
 
     @staticmethod
@@ -63,6 +66,37 @@ class Topic2Client:
         return self._request(
             "POST", "/api/v1/optimization/recommend", json=self._payload(request)
         )
+
+    def save_task_context(
+        self, task_context_id: str, version: int, snapshot: dict[str, Any]
+    ) -> dict[str, Any]:
+        return self._request(
+            "PUT",
+            f"/api/v1/task-contexts/{task_context_id}/versions/{version}",
+            json=snapshot,
+        )
+
+    def task_context(
+        self, task_context_id: str, version: int | None = None
+    ) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"/api/v1/task-contexts/{task_context_id}",
+            params={"version": version} if version is not None else None,
+        )
+
+    def save_observation(self, observation: dict[str, Any]) -> dict[str, Any]:
+        return self._request(
+            "POST", "/api/v1/process-observations", json=observation
+        )
+
+    def workflow_command(self, command: dict[str, Any]) -> dict[str, Any]:
+        return self._request(
+            "POST", "/api/v1/process-workflows/commands", json=command
+        )
+
+    def workflow(self, workflow_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/api/v1/process-workflows/{workflow_id}")
 
     def statistics(self) -> dict[str, Any]:
         return self._request("GET", "/api/v1/database/statistics")

@@ -1,8 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ultrafast_app.demo.schemas import DemoRunRequest
-
 router = APIRouter(tags=["health"])
 
 
@@ -137,10 +135,3 @@ def doctor() -> dict:
     from ultrafast_app.doctor.service import DoctorService
 
     return DoctorService().run()
-
-
-@router.post("/demo/tgv/run")
-def demo_tgv_run(request: DemoRunRequest) -> dict:
-    from ultrafast_app.demo.service import DemoService
-
-    return DemoService().run_tgv(request.approve_review, request.selected_trial_mode)

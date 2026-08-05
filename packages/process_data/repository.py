@@ -15,7 +15,7 @@ from packages.process_contracts.schemas import ExperimentRecord, TaskScope
 from .profile import ensure_parameter_combination_id
 from .versioning import dataset_identity
 
-SCHEMA_VERSION = "topic2-db-v1"
+SCHEMA_VERSION = "topic2-db-v3"
 
 
 class Topic2Repository:
@@ -97,8 +97,54 @@ class Topic2Repository:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(run_id) REFERENCES runs(run_id)
                 );
+                CREATE TABLE IF NOT EXISTS task_contexts (
+                    task_context_id TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY(task_context_id, version)
+                );
+                CREATE TABLE IF NOT EXISTS active_task_contexts (
+                    task_context_id TEXT PRIMARY KEY,
+                    version INTEGER NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(task_context_id, version)
+                        REFERENCES task_contexts(task_context_id, version)
+                );
+                CREATE TABLE IF NOT EXISTS process_observations (
+                    observation_id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL,
+                    recommendation_id TEXT,
+                    run_id TEXT,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS process_workflows (
+                    workflow_id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL,
+                    phase TEXT NOT NULL CHECK(phase IN ('trial','formal')),
+                    state TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS process_workflow_events (
+                    event_id TEXT PRIMARY KEY,
+                    workflow_id TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    operation TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(workflow_id, version),
+                    FOREIGN KEY(workflow_id) REFERENCES process_workflows(workflow_id)
+                );
                 """
             )
+            model_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(models)")
+            }
+            if "scope_json" not in model_columns:
+                db.execute("ALTER TABLE models ADD COLUMN scope_json TEXT")
             db.execute(
                 "INSERT OR REPLACE INTO metadata(key, value) VALUES('schema_version', ?)",
                 (SCHEMA_VERSION,),
@@ -110,7 +156,18 @@ class Topic2Repository:
         scope, parameters, quality = data["scope"], data["parameters"], data["quality"]
         return {
             "experiment_id": data["experiment_id"],
-            **scope,
+            **{
+                key: scope.get(key)
+                for key in (
+                    "material",
+                    "laser_type",
+                    "equipment_id",
+                    "laser_id",
+                    "machine_id",
+                    "geometry_type",
+                    "target",
+                )
+            },
             **parameters,
             **quality,
             "experiment_batch_id": data["experiment_batch_id"],
@@ -184,7 +241,9 @@ class Topic2Repository:
                         {
                             "experiment_id": row["experiment_id"],
                             "scope": {
-                                key: row[key] or None for key in TaskScope.model_fields
+                                key: row[key]
+                                for key in TaskScope.model_fields
+                                if row.get(key)
                             },
                             "parameters": {
                                 "pulse_width_ps": float(row["pulse_width_ps"]),
@@ -317,7 +376,10 @@ class Topic2Repository:
     def save_model(self, payload: dict[str, Any]) -> None:
         with self.connection() as db:
             db.execute(
-                "INSERT OR REPLACE INTO models(model_id,model_version,dataset_version,material,target,model_name,metrics_json,artifact_path) VALUES(?,?,?,?,?,?,?,?)",
+                """INSERT OR REPLACE INTO models
+                (model_id,model_version,dataset_version,material,target,model_name,
+                 metrics_json,artifact_path,scope_json)
+                VALUES(?,?,?,?,?,?,?,?,?)""",
                 (
                     payload["model_id"],
                     payload["model_version"],
@@ -327,6 +389,11 @@ class Topic2Repository:
                     payload["model_name"],
                     json.dumps(payload["metrics"], sort_keys=True),
                     payload.get("artifact_path"),
+                    json.dumps(
+                        payload.get("scope") or {},
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    ),
                 ),
             )
 
@@ -341,6 +408,7 @@ class Topic2Repository:
             for row in db.execute(query, values):
                 item = dict(row)
                 item["metrics"] = json.loads(item.pop("metrics_json"))
+                item["scope"] = json.loads(item.pop("scope_json") or "{}")
                 result.append(item)
             return result
 
@@ -407,6 +475,161 @@ class Topic2Repository:
                 ),
             )
 
+    def save_task_context(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Persist an immutable TaskContext version and advance its active pointer."""
+        task_context_id = str(payload["task_context_id"])
+        version = int(payload["version"])
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        with self.connection() as db:
+            existing = db.execute(
+                "SELECT payload_json FROM task_contexts WHERE task_context_id=? AND version=?",
+                (task_context_id, version),
+            ).fetchone()
+            if existing and existing["payload_json"] != encoded:
+                raise ValueError(
+                    f"TaskContext version is immutable: {task_context_id}:v{version}"
+                )
+            db.execute(
+                "INSERT OR IGNORE INTO task_contexts(task_context_id,version,payload_json) VALUES(?,?,?)",
+                (task_context_id, version, encoded),
+            )
+            active = db.execute(
+                "SELECT version FROM active_task_contexts WHERE task_context_id=?",
+                (task_context_id,),
+            ).fetchone()
+            if active and int(active["version"]) > version:
+                raise ValueError(
+                    f"cannot move TaskContext active version backwards: {task_context_id}:v{version}"
+                )
+            db.execute(
+                """INSERT INTO active_task_contexts(task_context_id,version) VALUES(?,?)
+                ON CONFLICT(task_context_id) DO UPDATE SET
+                    version=excluded.version, updated_at=CURRENT_TIMESTAMP""",
+                (task_context_id, version),
+            )
+        return payload
+
+    def task_context(
+        self, task_context_id: str, version: int | None = None
+    ) -> dict[str, Any] | None:
+        with self.connection() as db:
+            if version is None:
+                row = db.execute(
+                    """SELECT t.payload_json FROM task_contexts t
+                    JOIN active_task_contexts a
+                      ON a.task_context_id=t.task_context_id AND a.version=t.version
+                    WHERE t.task_context_id=?""",
+                    (task_context_id,),
+                ).fetchone()
+            else:
+                row = db.execute(
+                    "SELECT payload_json FROM task_contexts WHERE task_context_id=? AND version=?",
+                    (task_context_id, version),
+                ).fetchone()
+            return json.loads(row["payload_json"]) if row else None
+
+    def save_observation(self, payload: dict[str, Any]) -> dict[str, Any]:
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        with self.connection() as db:
+            existing = db.execute(
+                "SELECT payload_json FROM process_observations WHERE observation_id=?",
+                (payload["observation_id"],),
+            ).fetchone()
+            if existing and existing["payload_json"] != encoded:
+                raise ValueError(
+                    f"process observation is immutable: {payload['observation_id']}"
+                )
+            db.execute(
+                """INSERT INTO process_observations
+                (observation_id,task_id,recommendation_id,run_id,payload_json)
+                VALUES(?,?,?,?,?)
+                ON CONFLICT(observation_id) DO NOTHING""",
+                (
+                    payload["observation_id"],
+                    payload["task_id"],
+                    payload.get("recommendation_id"),
+                    payload.get("run_id"),
+                    encoded,
+                ),
+            )
+        return payload
+
+    def observations(self, task_id: str) -> list[dict[str, Any]]:
+        with self.connection() as db:
+            return [
+                json.loads(row["payload_json"])
+                for row in db.execute(
+                    """SELECT payload_json FROM process_observations
+                    WHERE task_id=? ORDER BY created_at, observation_id""",
+                    (task_id,),
+                )
+            ]
+
+    def workflow(self, workflow_id: str) -> dict[str, Any] | None:
+        with self.connection() as db:
+            row = db.execute(
+                "SELECT * FROM process_workflows WHERE workflow_id=?", (workflow_id,)
+            ).fetchone()
+            if not row:
+                return None
+            result = dict(row)
+            result["payload"] = json.loads(result.pop("payload_json"))
+            return result
+
+    def save_workflow(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with self.connection() as db:
+            current = db.execute(
+                "SELECT version FROM process_workflows WHERE workflow_id=?",
+                (payload["workflow_id"],),
+            ).fetchone()
+            expected = payload.get("expected_version")
+            if expected is not None and int(current["version"] if current else 0) != int(expected):
+                raise ValueError("workflow version conflict")
+            version = int(current["version"] if current else 0) + 1
+            stored = {**payload, "version": version}
+            encoded = json.dumps(stored, ensure_ascii=False, sort_keys=True)
+            db.execute(
+                """INSERT INTO process_workflows
+                (workflow_id,task_id,phase,state,version,payload_json)
+                VALUES(?,?,?,?,?,?)
+                ON CONFLICT(workflow_id) DO UPDATE SET
+                    state=excluded.state, version=excluded.version,
+                    payload_json=excluded.payload_json, updated_at=CURRENT_TIMESTAMP""",
+                (
+                    payload["workflow_id"],
+                    payload["task_id"],
+                    payload["phase"],
+                    payload["state"],
+                    version,
+                    encoded,
+                ),
+            )
+            event_id = str(payload.get("event_id") or f"{payload['workflow_id']}:v{version}")
+            db.execute(
+                """INSERT INTO process_workflow_events
+                (event_id,workflow_id,version,operation,payload_json)
+                VALUES(?,?,?,?,?)""",
+                (
+                    event_id,
+                    payload["workflow_id"],
+                    version,
+                    str(payload.get("operation") or "update"),
+                    encoded,
+                ),
+            )
+        return stored
+
+    def workflow_events(self, workflow_id: str) -> list[dict[str, Any]]:
+        with self.connection() as db:
+            return [
+                json.loads(row["payload_json"])
+                for row in db.execute(
+                    """SELECT payload_json FROM process_workflow_events
+                    WHERE workflow_id=? ORDER BY version""",
+                    (workflow_id,),
+                )
+            ]
+
     def statistics(self) -> dict[str, Any]:
         with self.connection() as db:
             scalar = lambda sql: int(db.execute(sql).fetchone()[0])
@@ -434,5 +657,8 @@ class Topic2Repository:
                 "experiment_count": scalar("SELECT COUNT(*) FROM experiments"),
                 "model_count": scalar("SELECT COUNT(*) FROM models"),
                 "recommendation_count": scalar("SELECT COUNT(*) FROM recommendations"),
+                "task_context_count": scalar("SELECT COUNT(*) FROM task_contexts"),
+                "observation_count": scalar("SELECT COUNT(*) FROM process_observations"),
+                "workflow_count": scalar("SELECT COUNT(*) FROM process_workflows"),
                 "schema_version": SCHEMA_VERSION,
             }

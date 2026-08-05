@@ -99,7 +99,7 @@ def test_unit_normalization_in_engine() -> None:
 
 
 def test_formula_router_builds_feature_specs() -> None:
-    router = E2PKnowledgeRouter()
+    router = E2PKnowledgeRouter(approval_checker=lambda _candidate_id: True)
     decision = router.route(
         [
             _candidate(
@@ -131,7 +131,7 @@ def test_formula_router_builds_feature_specs() -> None:
 
 
 def test_router_reported_optimum_becomes_governed_prior() -> None:
-    router = E2PKnowledgeRouter()
+    router = E2PKnowledgeRouter(approval_checker=lambda _candidate_id: True)
     decision = router.route(
         [
             _candidate(
@@ -149,6 +149,7 @@ def test_router_reported_optimum_becomes_governed_prior() -> None:
     artifact = decision.prior_specs[0]
     assert artifact["approval_ids"] == ["KC-O1"]
     assert artifact["content_hash"]
+    assert artifact["verification"] == "repository_verified"
     preference = artifact["prior_spec"]["range_preferences"][0]
     assert preference["parameter"] == "frequency_kHz"
     assert preference["semantic_role"] == "reported_optimum"
@@ -156,7 +157,7 @@ def test_router_reported_optimum_becomes_governed_prior() -> None:
 
 
 def test_router_rejects_unroutable_and_keeps_reasons() -> None:
-    router = E2PKnowledgeRouter()
+    router = E2PKnowledgeRouter(approval_checker=lambda _candidate_id: True)
     decision = router.route(
         [
             _candidate(
@@ -172,3 +173,23 @@ def test_router_rejects_unroutable_and_keeps_reasons() -> None:
     assert decision.knowledge_rejected == ["KC-V1"]
     assert any("parameter_value" in reason for reason in decision.reason_codes)
     assert decision.prior_specs == []
+
+
+def test_router_fails_closed_without_approval_checker() -> None:
+    decision = E2PKnowledgeRouter().route(
+        [
+            _candidate(
+                candidate_id="KC-NO-GATE",
+                type=CandidateType.REPORTED_OPTIMUM,
+                parameter="frequency_kHz",
+                lower=90.0,
+                upper=110.0,
+                unit="kHz",
+            )
+        ],
+        {"material": "SiC", "laser_type": "fs"},
+    )
+    assert decision.knowledge_used == []
+    assert decision.knowledge_rejected == ["KC-NO-GATE"]
+    assert decision.prior_specs == []
+    assert "approval_checker_unavailable" in decision.reason_codes[0]

@@ -65,6 +65,20 @@ def test_material_candidates_multi_material_tbc() -> None:
     assert {"NickelSuperalloy", "TBC"} <= canonical_ids
 
 
+def test_candidate_dedup_keeps_distinct_occurrences_on_same_page() -> None:
+    sections = [
+        _section("s1", "abstract", "Diamond was cut. Diamond was then polished.", page=3),
+        _section("s2", "methods", "Diamond was mounted.", page=3),
+    ]
+    mentions = [
+        mention
+        for mention in detect_material_candidates(sections)
+        if mention.canonical_material_id == "Diamond"
+    ]
+    assert len(mentions) == 3
+    assert len({(item.section_id, item.evidence_span) for item in mentions}) == 3
+
+
 def test_process_candidates() -> None:
     sections = [
         _section("s1", "abstract", "Internal scribing and mechanical breaking of glass sheets; wet etching as postprocess."),
@@ -152,7 +166,7 @@ def test_llm_invalid_role_falls_back_to_unknown() -> None:
     metadata = extract_paper_metadata("paper-1", sections, llm_client=client, page_count=1)
     assert metadata.primary_material == []
     assert metadata.material_mentions[0].role == MaterialRole.UNKNOWN
-    assert metadata.laser_type == "fs"
+    assert metadata.laser_type == ""
 
 
 def test_llm_garbage_payload_abstains() -> None:

@@ -21,13 +21,18 @@ class StrictModel(BaseModel):
 
 
 class TaskScope(StrictModel):
+    task_context_id: str | None = None
+    task_context_version: int | None = Field(default=None, ge=1)
     material: str = Field(min_length=1)
+    material_grade: str | None = None
     laser_type: Literal["fs", "ps"]
     equipment_id: str = Field(min_length=1)
     laser_id: str | None = None
     machine_id: str | None = None
     geometry_type: str = Field(min_length=1)
     target: Literal["depth_um", "roughness_um"]
+    process_parameters: dict[str, Any] = Field(default_factory=dict)
+    device_properties: dict[str, Any] = Field(default_factory=dict)
 
 
 class ProcessParameters(StrictModel):
@@ -170,6 +175,7 @@ class E2PPrepareRequest(StrictModel):
 
 class ModelTrainRequest(StrictModel):
     scope: TaskScope
+    model_policy_run_id: str | None = None
     candidate_models: (
         list[Literal["RSM", "GPR", "RandomForest", "HistGradientBoosting"]] | None
     ) = None
@@ -188,10 +194,47 @@ class ParameterBounds(StrictModel):
         return self
 
 
+class GovernedPriorArtifactPayload(StrictModel):
+    """Server-issued, review-bound soft-prior contract accepted by Topic2 BO.
+
+    ``prior_spec`` has no standalone request path.  ``artifact_id`` resolves to
+    the persisted E2P preparation run that issued this exact payload.
+    """
+
+    artifact_id: str = Field(min_length=1)
+    prior_spec: dict[str, Any]
+    review_ids: list[str] = Field(min_length=1)
+    evidence_ids: list[str] = Field(min_length=1)
+    approval_trace: list[dict[str, Any]] = Field(min_length=1)
+    compiler_version: str = Field(min_length=1)
+    scope: dict[str, Any]
+    content_hash: str = Field(min_length=1)
+    verification: Literal["repository_verified"]
+
+    @model_validator(mode="after")
+    def require_traceable_soft_prior(self) -> GovernedPriorArtifactPayload:
+        preferences = self.prior_spec.get("range_preferences")
+        if not isinstance(preferences, list) or not preferences:
+            raise ValueError("governed prior artifact requires range_preferences")
+        if any(not review_id.strip() for review_id in self.review_ids):
+            raise ValueError("governed prior artifact contains an empty review_id")
+        traced_reviews = {
+            str(item.get("review_id"))
+            for item in self.approval_trace
+            if item.get("status") == "verified" and item.get("review_id")
+        }
+        missing = set(self.review_ids).difference(traced_reviews)
+        if missing:
+            raise ValueError(f"approval trace missing verified reviews: {sorted(missing)}")
+        return self
+
+
 class OptimizationRequest(StrictModel):
     scope: TaskScope
     machine_bounds: dict[str, ParameterBounds]
-    evidence: list[Evidence] = Field(default_factory=list)
+    model_id: str | None = None
+    model_policy_run_id: str | None = None
+    governed_prior_artifact: GovernedPriorArtifactPayload | None = None
     beta: float | None = Field(default=None, gt=0)
     lambda_0: float | None = Field(default=None, ge=0)
     alpha: float | None = Field(default=None, ge=0)

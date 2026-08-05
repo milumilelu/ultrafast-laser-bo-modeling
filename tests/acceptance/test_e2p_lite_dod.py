@@ -52,6 +52,15 @@ PROFILE = {
 }
 
 
+def _governed_artifact(topic2_client, scope, evidence):
+    prepared = topic2_client._request(
+        "POST",
+        "/api/v1/e2p/prepare",
+        json={"scope": scope, "data_profile": PROFILE, "evidence": [evidence]},
+    )
+    return prepared["governed_prior_artifact"]
+
+
 @pytest.fixture()
 def scope():
     return {
@@ -144,8 +153,11 @@ def test_dod_07_search_prior_changes_early_recommendation(topic2_client, scope):
         "n_candidates": 200,
         "random_seed": 42,
     }
-    vanilla = topic2_client.recommend({**common, "evidence": []})
-    e2p = topic2_client.recommend({**common, "evidence": [_range_evidence()]})
+    vanilla = topic2_client.recommend(common)
+    artifact = _governed_artifact(topic2_client, scope, _range_evidence())
+    e2p = topic2_client.recommend(
+        {**common, "governed_prior_artifact": artifact}
+    )
     assert e2p["recommendation_changed_by_evidence"] is True
     assert e2p["recommended_parameters"] != vanilla["recommended_parameters"]
 
@@ -160,11 +172,13 @@ def test_dod_08_wrong_prior_never_removes_machine_space(topic2_client, scope):
             "passes": {"lower": 1, "upper": 5},
             "scan_speed_mm_s": {"lower": 20.0, "upper": 80.0},
         },
-        "evidence": [_range_evidence()],
         "n_candidates": 200,
         "random_seed": 42,
     }
-    result = topic2_client.recommend(common)
+    artifact = _governed_artifact(topic2_client, scope, _range_evidence())
+    result = topic2_client.recommend(
+        {**common, "governed_prior_artifact": artifact}
+    )
     for name, bounds in common["machine_bounds"].items():
         lower, upper = bounds["lower"], bounds["upper"]
         value = result["recommended_parameters"][name]

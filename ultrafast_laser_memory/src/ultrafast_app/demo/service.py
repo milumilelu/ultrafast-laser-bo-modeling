@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 import uuid
 from typing import Any
@@ -20,7 +21,16 @@ class DemoService:
         self.fixtures = DemoFixtureRepository()
         self.reports = TaskReportService()
 
-    def run_tgv(self, approve_review: bool = False, selected_trial_mode: str | None = None) -> dict[str, Any]:
+    def run_tgv(
+        self, approve_review: bool = False, selected_trial_mode: str | None = None
+    ) -> dict[str, Any]:
+        if os.getenv("ULTRAFAST_ENABLE_PERSISTENT_DEMO") != "1":
+            return self._read_only_fallback(
+                RuntimeError(
+                    "persistent demo writes are disabled; set "
+                    "ULTRAFAST_ENABLE_PERSISTENT_DEMO=1 only with an isolated demo database"
+                )
+            )
         try:
             fixture = self.fixtures.ensure_tgv_evidence()
         except sqlite3.OperationalError as exc:

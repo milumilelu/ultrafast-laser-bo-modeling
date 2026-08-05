@@ -100,7 +100,7 @@ POST /api/v1/process-recommendations/bo-candidates/{candidate_id}/approve
 ## FastAPI
 
 ```powershell
-python -m uvicorn ultrafast_app.api.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn ultrafast_app.api.main:app --reload --host 127.0.0.1 --port 8011
 ```
 
 ### Governed runtime and CAM APIs
@@ -125,7 +125,7 @@ See `../docs/governed_runtime_bo_cam_migration.md` for migration, rollback, cont
 启动后端：
 
 ```powershell
-python -m uvicorn ultrafast_app.api.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn ultrafast_app.api.main:app --reload --host 127.0.0.1 --port 8011
 ```
 
 Web 前端（Topic2 工作台）通过 `/agent-api` 代理或直连 8000 端口调用 `/chat`，无需本地 PowerShell 会话。
@@ -137,13 +137,13 @@ Web 前端（Topic2 工作台）通过 `/agent-api` 代理或直连 8000 端口�
 API 示例：
 
 ```bash
-curl -X POST http://127.0.0.1:8000/chat/sessions \
+curl -X POST http://127.0.0.1:8011/chat/sessions \
   -H "Content-Type: application/json" \
   -d '{"title":"test","mode":"agent"}'
 ```
 
 ```bash
-curl -X POST http://127.0.0.1:8000/chat \
+curl -X POST http://127.0.0.1:8011/chat \
   -H "Content-Type: application/json" \
   -d '{"message":"我想加工金刚石CRL","use_skills":true}'
 ```
@@ -155,7 +155,7 @@ curl -X POST http://127.0.0.1:8000/chat \
 流式接口：
 
 ```bash
-curl -N -X POST http://127.0.0.1:8000/chat/stream_ndjson \
+curl -N -X POST http://127.0.0.1:8011/chat/stream_ndjson \
   -H "Content-Type: application/json" \
   -d '{"message":"我想加工金刚石CRL","use_skills":true,"stream":true}'
 ```
@@ -180,7 +180,7 @@ curl -N -X POST http://127.0.0.1:8000/chat/stream_ndjson \
 检测 evidence gap：
 
 ```bash
-curl -X POST http://127.0.0.1:8000/knowledge/evidence-gap \
+curl -X POST http://127.0.0.1:8011/knowledge/evidence-gap \
   -H "Content-Type: application/json" \
   -d '{"task_spec":{"material":"diamond","component_type":"CRL","process_type":"femtosecond_laser_micromachining"},"question":"金刚石CRL如何进行超快激光加工？","internal_hits":[]}'
 ```
@@ -188,7 +188,7 @@ curl -X POST http://127.0.0.1:8000/knowledge/evidence-gap \
 执行 mock web bootstrap：
 
 ```bash
-curl -X POST http://127.0.0.1:8000/knowledge/bootstrap-web \
+curl -X POST http://127.0.0.1:8011/knowledge/bootstrap-web \
   -H "Content-Type: application/json" \
   -d '{"task_spec":{"material":"diamond","component_type":"CRL","process_type":"femtosecond_laser_micromachining"},"query_intent":"find_literature_prior","question":"金刚石CRL如何进行超快激光加工？","max_sources":3,"review_required":true}'
 ```
@@ -196,15 +196,15 @@ curl -X POST http://127.0.0.1:8000/knowledge/bootstrap-web \
 查看候选知识和审核队列：
 
 ```http
-GET http://127.0.0.1:8000/knowledge/candidates?status=pending_review
-GET http://127.0.0.1:8000/knowledge/review/tasks?status=pending_review
-GET http://127.0.0.1:8000/knowledge/review/tasks/{review_id}
+GET http://127.0.0.1:8011/knowledge/candidates?status=pending_review
+GET http://127.0.0.1:8011/knowledge/review/tasks?status=pending_review
+GET http://127.0.0.1:8011/knowledge/review/tasks/{review_id}
 ```
 
 专家审核接收入 RAG：
 
 ```bash
-curl -X POST http://127.0.0.1:8000/knowledge/review/tasks/<review_id>/action \
+curl -X POST http://127.0.0.1:8011/knowledge/review/tasks/<review_id>/action \
   -H "Content-Type: application/json" \
   -d '{"action":"accept_to_rag","reviewer_id":"expert_001","comment":"作为背景知识接收入RAG，禁止用于BO参数推荐。","target_level":"LEVEL_1_RAG_BACKGROUND"}'
 ```
@@ -279,19 +279,19 @@ Working Context 允许部分信息、未知字段和自定义几何；具体 Too
 查看当前会话进度：
 
 ```http
-GET http://127.0.0.1:8000/chat/sessions/{session_id}/progress
+GET http://127.0.0.1:8011/chat/sessions/{session_id}/progress
 ```
 
 查看公开状态轨迹：
 
 ```http
-GET http://127.0.0.1:8000/chat/sessions/{session_id}/thinking-status
+GET http://127.0.0.1:8011/chat/sessions/{session_id}/thinking-status
 ```
 
 查看完整公开 Agent 执行轨迹：
 
 ```http
-GET http://127.0.0.1:8000/chat/sessions/{session_id}/agent-trace
+GET http://127.0.0.1:8011/chat/sessions/{session_id}/agent-trace
 ```
 
 ## 数据库表
@@ -309,14 +309,14 @@ GET http://127.0.0.1:8000/chat/sessions/{session_id}/agent-trace
 创建 active 设备配置：
 
 ```http
-POST http://127.0.0.1:8000/equipment/profiles
+POST http://127.0.0.1:8011/equipment/profiles
 ```
 
 查看当前 active 设备和 BO 可用边界：
 
 ```http
-GET http://127.0.0.1:8000/equipment/active
-GET http://127.0.0.1:8000/equipment/active/machine-bounds
+GET http://127.0.0.1:8011/equipment/active
+GET http://127.0.0.1:8011/equipment/active/machine-bounds
 ```
 
 创建 active profile 后，`/chat` 的 `workflow_state` 会返回 `equipment_profile_used`、`machine_bounds` 和 `missing_equipment_fields`。已配置的功率、频率和扫描速度不会再次作为普通追问；如果缺少光斑直径等字段，只追问具体缺失字段。

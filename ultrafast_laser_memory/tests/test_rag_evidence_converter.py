@@ -78,7 +78,8 @@ def test_converter_builds_topic2_evidence(monkeypatch) -> None:
     for item in evidence:
         assert item["claim_type"] == "range_preference"
         assert item["target"] == "depth_um"
-        assert item["review_status"] == "approved"
+        assert item["review_status"] == "pending"
+        assert item["provenance"]["review_id"] is None
         assert item["claim"]["lower"] < item["claim"]["upper"]
         assert item["provenance"]["source_id"]
         assert item["scope"]["equipment_id"] == "EQ-REAL"

@@ -3,7 +3,6 @@ def test_run_traceability(topic2_client, sic_fs_scope, machine_bounds):
         {
             "scope": sic_fs_scope,
             "machine_bounds": machine_bounds,
-            "evidence": [],
             "n_candidates": 100,
             "random_seed": 42,
         }

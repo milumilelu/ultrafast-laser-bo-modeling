@@ -42,6 +42,7 @@ export function OptimizationPage() {
     optimizationError,
     experiments,
     dataProfile,
+    modelPolicy,
     ragEvidence,
     ragEvidenceMeta,
     ragEvidenceLoading,
@@ -153,7 +154,14 @@ export function OptimizationPage() {
     }
     setOptimization(null, null, true)
     topic2Api
-      .recommend({ scope, machine_bounds: { ...bounds }, evidence: ragEvidence })
+      // RAG/Scientific 输出是候选，不可在浏览器中直接转为 BO prior。
+      // 未取得服务器签发的 GovernedPriorArtifact 时显式运行 Vanilla BO。
+      .recommend({
+        scope,
+        machine_bounds: { ...bounds },
+        model_id: context.selectedModelId,
+        model_policy_run_id: modelPolicy?.run_id ?? null,
+      })
       .then((result) => {
         setOptimization(result)
         setActiveRun(result.run_id)
@@ -161,7 +169,7 @@ export function OptimizationPage() {
       .catch((error) =>
         setOptimization(null, error instanceof Error ? error.message : '优化失败'),
       )
-  }, [context, boundsInitialized, bounds, gates, ragEvidence, setOptimization, setActiveRun])
+  }, [context, modelPolicy, boundsInitialized, bounds, gates, setOptimization, setActiveRun])
 
   const retrieveEvidence = useCallback(() => {
     let scope
@@ -216,7 +224,8 @@ export function OptimizationPage() {
       <h1>工艺优化</h1>
       <p className="card-sub">
         基于当前 Task Context（{context.taskContextId}:v{context.version}）与所选模型执行
-        GP-UCB 优化。E2P Evidence → PriorSpec 由 E2P Service 确定性生成；结果全部来自 Backend。
+        GP-UCB 优化。只有经服务器审核、签发并复核的 GovernedPriorArtifact 可影响候选排序；
+        当前页面未取得治理 artifact 时执行 Vanilla BO。
       </p>
 
       <ErrorBanner message={optimizationError} />
@@ -293,14 +302,14 @@ export function OptimizationPage() {
             className="btn"
             onClick={retrieveEvidence}
             disabled={ragEvidenceLoading || loading || !gates?.optimization}
-            title="从已审核文献语料检索并编译 Evidence（不依赖 LLM）"
+            title="只生成待审核 Evidence 候选，不会直接进入 BO"
           >
             {ragEvidenceLoading ? (
               <>
                 <span className="spinner" /> 检索中…
               </>
             ) : (
-              '检索证据（RAG→E2P）'
+              '检索待审核候选（RAG）'
             )}
           </button>
           <button
@@ -314,12 +323,12 @@ export function OptimizationPage() {
                 <span className="spinner" /> Backend 优化中…
               </>
             ) : (
-              '执行工艺优化（Vanilla + E2P）'
+              '执行工艺优化（Vanilla）'
             )}
           </button>
           {ragEvidenceMeta && (
             <StatusBadge tone={ragEvidence.length > 0 ? 'ok' : 'warn'}>
-              E2P 证据：{ragEvidence.length} 条（检索 {ragEvidenceMeta.retrievedHits} / 审核通过 {ragEvidenceMeta.reviewedHits}）
+              待审核候选：{ragEvidence.length} 条（检索 {ragEvidenceMeta.retrievedHits} / 来源可用 {ragEvidenceMeta.reviewedHits}）
             </StatusBadge>
           )}
         </div>

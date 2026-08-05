@@ -10,8 +10,31 @@ def test_e2p_soft_prior_changes_bo_recommendation(
         "n_candidates": 200,
         "random_seed": 42,
     }
-    vanilla = topic2_client.recommend({**common, "evidence": []})
-    e2p = topic2_client.recommend({**common, "evidence": [approved_range_evidence]})
+    vanilla = topic2_client.recommend(common)
+    prepared = topic2_client._request(
+        "POST",
+        "/api/v1/e2p/prepare",
+        json={
+            "scope": sic_fs_scope,
+            "data_profile": {
+                "n_samples": 12,
+                "n_unique_designs": 12,
+                "n_features": 5,
+                "replicate_ratio": 0,
+                "missing_rate": 0,
+                "batch_count": 2,
+                "equipment_count": 1,
+                "coverage_score": 1,
+            },
+            "evidence": [approved_range_evidence],
+        },
+    )
+    e2p = topic2_client.recommend(
+        {
+            **common,
+            "governed_prior_artifact": prepared["governed_prior_artifact"],
+        }
+    )
     assert (
         vanilla["recommended_parameters"] == vanilla["vanilla_recommended_parameters"]
     )

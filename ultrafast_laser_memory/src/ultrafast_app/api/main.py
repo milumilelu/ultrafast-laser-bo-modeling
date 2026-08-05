@@ -22,8 +22,8 @@ def _allowed_origins() -> list[str]:
     return [
         "http://127.0.0.1:5173",
         "http://localhost:5173",
-        "http://127.0.0.1:8002",
-        "http://localhost:8002",
+        "http://127.0.0.1:8010",
+        "http://localhost:8010",
     ]
 
 

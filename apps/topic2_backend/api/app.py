@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -29,11 +30,33 @@ FRONTEND_DIST = Path(__file__).resolve().parents[3] / "apps" / "topic2_frontend"
 # Optional same-origin proxy to the Ultrafast Laser Agent. The Agent remains an
 # enhancement layer: when it is down or the proxy is disabled, only the Agent
 # panel degrades and every Topic2 science flow keeps working.
-AGENT_PROXY_TARGET = os.getenv("TOPIC2_AGENT_PROXY_TARGET", "http://127.0.0.1:8011").strip()
+AGENT_PROXY_TARGET = os.getenv(
+    "TOPIC2_AGENT_PROXY_TARGET",
+    os.getenv("AGENT_PROXY_TARGET", "http://127.0.0.1:8011"),
+).strip()
 
 
 def _not_found(kind: str, identifier: str) -> HTTPException:
     return HTTPException(status_code=404, detail=f"{kind} not found: {identifier}")
+
+
+def _agent_review_is_approved(review_id: str) -> bool:
+    """Verify live review state at the knowledge-owning Agent boundary."""
+    if not AGENT_PROXY_TARGET:
+        return False
+    try:
+        response = httpx.get(
+            f"{AGENT_PROXY_TARGET.rstrip('/')}/knowledge/review/tasks/"
+            f"{quote(review_id, safe='')}",
+            timeout=3.0,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError:
+        return False
+    return response.json().get("review_status") in {
+        "accepted_to_rag",
+        "accepted_as_literature_evidence",
+    }
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -42,7 +65,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="topic2-backend-v1.0-test",
         description="Offline-capable process data, modeling, parameter identification and GP-UCB backend.",
     )
-    service = Topic2Service(settings)
+    service = Topic2Service(settings, approval_verifier=_agent_review_is_approved)
     app.state.topic2_service = service
 
     app.add_middleware(
@@ -186,6 +209,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/v1/database/statistics")
     def statistics():
         return service.repository.statistics()
+
+    @app.put("/api/v1/task-contexts/{task_context_id}/versions/{version}")
+    def save_task_context(
+        task_context_id: str, version: int, snapshot: dict[str, Any]
+    ):
+        return service.save_task_context(task_context_id, version, snapshot)
+
+    @app.get("/api/v1/task-contexts/{task_context_id}")
+    def task_context(task_context_id: str, version: int | None = None):
+        result = service.repository.task_context(task_context_id, version)
+        if result is None:
+            raise _not_found("TaskContext", task_context_id)
+        return result
+
+    @app.post("/api/v1/process-observations")
+    def save_process_observation(observation: dict[str, Any]):
+        return service.save_observation(observation)
+
+    @app.get("/api/v1/process-observations")
+    def process_observations(task_id: str):
+        return {"items": service.repository.observations(task_id)}
+
+    @app.post("/api/v1/process-workflows/commands")
+    def workflow_command(command: dict[str, Any]):
+        return service.apply_workflow_command(command)
+
+    @app.get("/api/v1/process-workflows/{workflow_id}")
+    def process_workflow(workflow_id: str):
+        result = service.repository.workflow(workflow_id)
+        if result is None:
+            raise _not_found("process workflow", workflow_id)
+        return {**result, "events": service.repository.workflow_events(workflow_id)}
 
     @app.get("/api/v1/runs")
     def runs(run_type: str | None = None):

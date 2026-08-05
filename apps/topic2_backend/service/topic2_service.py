@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Callable
 from io import StringIO
+from pathlib import Path
 from typing import Any
 
 import joblib
@@ -19,6 +21,11 @@ from packages.e2p.application.evidence_compiler import compile_evidence
 from packages.e2p.application.model_policy import (
     MODEL_POLICY_VERSION,
     decide_model_policy,
+)
+from packages.e2p.application.prior_artifact import (
+    REPOSITORY_VERIFIED,
+    GovernedPriorArtifact,
+    compute_prior_content_hash,
 )
 from packages.e2p.application.soft_prior import PRIOR_SPEC_VERSION, compile_prior_spec
 from packages.e2p.application.traceability import (
@@ -48,8 +55,14 @@ MODEL_CODE_VERSION = "topic2-model-core-v1"
 
 
 class Topic2Service:
-    def __init__(self, settings: Settings | None = None):
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        *,
+        approval_verifier: Callable[[str], bool] | None = None,
+    ):
         self.settings = settings or Settings.from_env()
+        self.approval_verifier = approval_verifier
         self.repository = Topic2Repository(self.settings.database_path)
         self.settings.artifact_dir.mkdir(parents=True, exist_ok=True)
         self.settings.report_dir.mkdir(parents=True, exist_ok=True)
@@ -74,7 +87,109 @@ class Topic2Service:
 
     @staticmethod
     def _task_id(scope: TaskScope) -> str:
+        if scope.task_context_id:
+            version = scope.task_context_version or 1
+            return f"{scope.task_context_id}:v{version}"
         return f"task-{canonical_hash(scope.model_dump(mode='json'))[:12]}"
+
+    @staticmethod
+    def _scientific_scope(scope: TaskScope | dict[str, Any]) -> dict[str, Any]:
+        payload = (
+            scope.model_dump(mode="json")
+            if isinstance(scope, TaskScope)
+            else dict(scope)
+        )
+        payload.pop("task_context_id", None)
+        payload.pop("task_context_version", None)
+        return payload
+
+    def save_task_context(
+        self, task_context_id: str, version: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        if version < 1:
+            raise ValueError("TaskContext version must be >= 1")
+        supplied_id = payload.get("task_context_id")
+        supplied_version = payload.get("version")
+        if supplied_id is not None and str(supplied_id) != task_context_id:
+            raise ValueError("TaskContext id does not match the request path")
+        if supplied_version is not None and int(supplied_version) != version:
+            raise ValueError("TaskContext version does not match the request path")
+        snapshot = {**payload, "task_context_id": task_context_id, "version": version}
+        return self.repository.save_task_context(snapshot)
+
+    def save_observation(self, payload: dict[str, Any]) -> dict[str, Any]:
+        for field in ("observation_id", "task_id", "observation_type"):
+            if not str(payload.get(field) or "").strip():
+                raise ValueError(f"process observation requires {field}")
+        if not isinstance(payload.get("facts"), dict) or not payload["facts"]:
+            raise ValueError("process observation requires non-empty facts")
+        return self.repository.save_observation(payload)
+
+    def apply_workflow_command(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Apply one auditable process command in the Topic2-owned state machine."""
+        workflow_id = str(payload.get("workflow_id") or "").strip()
+        task_id = str(payload.get("task_id") or "").strip()
+        phase = str(payload.get("phase") or "").strip()
+        operation = str(payload.get("operation") or "").strip()
+        if not workflow_id or not task_id:
+            raise ValueError("workflow command requires workflow_id and task_id")
+        if phase not in {"trial", "formal"}:
+            raise ValueError("workflow phase must be trial or formal")
+
+        current = self.repository.workflow(workflow_id)
+        if current and (current["task_id"] != task_id or current["phase"] != phase):
+            raise ValueError("workflow identity is immutable")
+        current_state = str(current["state"] if current else "new")
+        transitions = {
+            "trial": {
+                ("new", "create"): "prepared",
+                ("prepared", "start"): "running",
+                ("running", "record_result"): "observed",
+                ("observed", "evaluate"): "reviewed",
+                ("prepared", "close"): "closed",
+                ("reviewed", "close"): "closed",
+            },
+            "formal": {
+                ("new", "prepare"): "prepared",
+                ("prepared", "start"): "running",
+                ("running", "record_checkpoint"): "running",
+                ("running", "record_result"): "observed",
+                ("running", "complete"): "completed",
+                ("observed", "complete"): "completed",
+                ("prepared", "abort"): "aborted",
+                ("running", "abort"): "aborted",
+                ("observed", "abort"): "aborted",
+            },
+        }
+        next_state = transitions[phase].get((current_state, operation))
+        if next_state is None:
+            raise ValueError(
+                f"invalid {phase} workflow transition: {current_state} -> {operation}"
+            )
+        if operation == "start" and payload.get("human_approved") is not True:
+            raise ValueError("starting physical execution requires scoped human approval")
+
+        history = list((current or {}).get("payload", {}).get("history") or [])
+        event = {
+            "operation": operation,
+            "from_state": current_state,
+            "to_state": next_state,
+            "data": dict(payload.get("data") or {}),
+            "timestamp": timestamp(),
+        }
+        stored = self.repository.save_workflow(
+            {
+                "workflow_id": workflow_id,
+                "task_id": task_id,
+                "phase": phase,
+                "state": next_state,
+                "operation": operation,
+                "expected_version": payload.get("expected_version"),
+                "history": [*history, event],
+                "latest_event": event,
+            }
+        )
+        return {**stored, "events": self.repository.workflow_events(workflow_id)}
 
     def _rows_for_scope(self, scope: TaskScope) -> list[dict[str, Any]]:
         rows = self.repository.list_experiments(
@@ -301,8 +416,11 @@ class Topic2Service:
             bundle,
             list(self.settings.candidate_models),
         )
-        prior_spec = compile_prior_spec(bundle)
         run_id = new_run_id("e2p")
+        prior_spec = compile_prior_spec(bundle)
+        governed_prior_artifact = self._issue_governed_prior_artifact(
+            run_id, request.scope, bundle.accepted, prior_spec
+        )
         rows = self._rows_for_scope(request.scope)
         manifest = self._base_manifest(
             run_id,
@@ -320,6 +438,7 @@ class Topic2Service:
                 "applicability_results": bundle.applicability_results,
                 "model_policy": policy,
                 "prior_spec": prior_spec,
+                "governed_prior_artifact": governed_prior_artifact,
                 "conflict_state": {"status": "no_observations"},
             }
         )
@@ -335,15 +454,130 @@ class Topic2Service:
             "applicability": bundle.applicability_results,
             "model_policy": policy,
             "prior_spec": prior_spec,
+            "governed_prior_artifact": governed_prior_artifact,
             "conflict_state": {"status": "no_observations"},
         }
         self._export_json("e2p_prepare.json", payload, run_id)
         self._export_json("run_manifest.json", manifest, run_id)
         return payload
 
+    def _issue_governed_prior_artifact(
+        self,
+        artifact_id: str,
+        scope: TaskScope,
+        accepted_evidence: list[Any],
+        prior_spec: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Issue an auditable artifact only after live approval verification."""
+        if not prior_spec.get("range_preferences"):
+            return None
+        if self.approval_verifier is None:
+            raise ValueError(
+                "approval verifier unavailable; governed prior issuance fails closed"
+            )
+        review_ids: list[str] = []
+        evidence_ids: list[str] = []
+        trace: list[dict[str, Any]] = []
+        for evidence in accepted_evidence:
+            review_id = evidence.provenance.review_id
+            if not review_id:
+                raise ValueError(
+                    f"approved evidence lacks review_id: {evidence.evidence_id}"
+                )
+            if not self.approval_verifier(review_id):
+                raise ValueError(f"review is not currently approved: {review_id}")
+            review_ids.append(review_id)
+            evidence_ids.append(evidence.evidence_id)
+            trace.append(
+                {
+                    "status": "verified",
+                    "review_id": review_id,
+                    "evidence_id": evidence.evidence_id,
+                    "source_id": evidence.provenance.source_id,
+                }
+            )
+        review_ids = list(dict.fromkeys(review_ids))
+        evidence_ids = list(dict.fromkeys(evidence_ids))
+        artifact_scope = scope.model_dump(mode="json", exclude_none=True)
+        content_hash = compute_prior_content_hash(
+            prior_spec, review_ids, artifact_scope, PRIOR_SPEC_VERSION
+        )
+        return {
+            "artifact_id": artifact_id,
+            "prior_spec": prior_spec,
+            "review_ids": review_ids,
+            "evidence_ids": evidence_ids,
+            "approval_trace": trace,
+            "compiler_version": PRIOR_SPEC_VERSION,
+            "scope": artifact_scope,
+            "content_hash": content_hash,
+            "verification": REPOSITORY_VERIFIED,
+        }
+
+    def _verified_governed_prior(
+        self, request: OptimizationRequest
+    ) -> GovernedPriorArtifact | None:
+        payload = request.governed_prior_artifact
+        if payload is None:
+            return None
+        if self.approval_verifier is None:
+            raise ValueError(
+                "approval verifier unavailable; governed prior use fails closed"
+            )
+        if payload.compiler_version != PRIOR_SPEC_VERSION:
+            raise ValueError("governed prior compiler version mismatch")
+        expected_scope = request.scope.model_dump(mode="json", exclude_none=True)
+        if payload.scope != expected_scope:
+            raise ValueError("governed prior scope does not match optimization scope")
+        expected_hash = compute_prior_content_hash(
+            payload.prior_spec,
+            payload.review_ids,
+            payload.scope,
+            payload.compiler_version,
+        )
+        if payload.content_hash != expected_hash:
+            raise ValueError("governed prior content hash mismatch")
+        issuance = self.repository.run(payload.artifact_id)
+        stored = issuance and issuance.get("payload", {}).get(
+            "governed_prior_artifact"
+        )
+        if issuance is None or issuance.get("run_type") != "e2p_prepare" or stored is None:
+            raise ValueError("governed prior artifact was not issued by Topic2 E2P")
+        if stored != payload.model_dump(mode="json"):
+            raise ValueError("governed prior artifact differs from its issuance record")
+        for review_id in payload.review_ids:
+            if not self.approval_verifier(review_id):
+                raise ValueError(f"review is no longer approved: {review_id}")
+        return GovernedPriorArtifact(
+            prior_spec=payload.prior_spec,
+            approval_ids=tuple(payload.review_ids),
+            evidence_ids=tuple(payload.evidence_ids),
+            source_trace=tuple(payload.approval_trace),
+            compiler_version=payload.compiler_version,
+            scope=payload.scope,
+            content_hash=payload.content_hash,
+            verification=REPOSITORY_VERIFIED,
+        )
+
     def train_model(
         self, request: ModelTrainRequest, persist: bool = True
     ) -> dict[str, Any]:
+        policy_candidates: list[str] | None = None
+        if request.model_policy_run_id:
+            policy_run = self.repository.run(request.model_policy_run_id)
+            if policy_run is None or policy_run["run_type"] != "model_policy":
+                raise ValueError("model_policy_run_id does not identify a policy run")
+            if self._scientific_scope(
+                policy_run["payload"].get("scope") or {}
+            ) != self._scientific_scope(request.scope):
+                raise ValueError("model policy scope does not match training scope")
+            policy_candidates = list(
+                policy_run["payload"].get("candidate_models") or []
+            )
+            if request.candidate_models is not None and list(
+                request.candidate_models
+            ) != policy_candidates:
+                raise ValueError("training candidates differ from the model policy")
         rows = self._rows_for_scope(request.scope)
         if not rows:
             raise ValueError("no comparable experiments found for the requested scope")
@@ -364,7 +598,7 @@ class Topic2Service:
         cv_folds = (
             request.cv_folds if request.cv_folds is not None else self.settings.cv_folds
         )
-        candidates = request.candidate_models or None
+        candidates = policy_candidates or request.candidate_models or None
         if candidates:
             from packages.process_modeling.model_registry import ACCEPTANCE_MODELS
 
@@ -403,6 +637,7 @@ class Topic2Service:
                     "model_name": selection.selected_model,
                     "metrics": selection.metrics_by_model,
                     "artifact_path": str(artifact_path),
+                    "scope": request.scope.model_dump(mode="json"),
                 }
             )
         run_id = new_run_id("train")
@@ -439,6 +674,56 @@ class Topic2Service:
         self._export_json("run_manifest.json", manifest, run_id)
         return payload
 
+    def _load_optimization_model(
+        self, request: OptimizationRequest
+    ) -> tuple[Any | None, dict[str, Any]]:
+        """Load a requested persisted GPR; never silently ignore model identity."""
+        if request.model_policy_run_id:
+            policy_run = self.repository.run(request.model_policy_run_id)
+            if policy_run is None or policy_run.get("run_type") != "model_policy":
+                raise ValueError(
+                    f"model policy run not found: {request.model_policy_run_id}"
+                )
+            policy_payload = policy_run["payload"]
+            if self._scientific_scope(
+                policy_payload.get("scope") or {}
+            ) != self._scientific_scope(request.scope):
+                raise ValueError("model policy scope does not match optimization scope")
+            if request.model_id is not None and "GPR" not in policy_payload.get(
+                "candidate_models", []
+            ):
+                raise ValueError("model policy does not permit GPR optimization")
+        if request.model_id is None:
+            return None, {
+                "model_id": None,
+                "model_name": "GPR",
+                "model_version": MODEL_CODE_VERSION,
+            }
+        records = self.repository.models(request.model_id)
+        if not records:
+            raise ValueError(f"model not found: {request.model_id}")
+        metadata = records[0]
+        dataset = self.repository.latest_dataset()
+        if dataset is None or metadata["dataset_version"] != dataset["dataset_version"]:
+            raise ValueError("model dataset version is not current")
+        if metadata["material"] != request.scope.material:
+            raise ValueError("model material does not match optimization scope")
+        if metadata["target"] != request.scope.target:
+            raise ValueError("model target does not match optimization scope")
+        if metadata.get("scope") and self._scientific_scope(
+            metadata["scope"]
+        ) != self._scientific_scope(request.scope):
+            raise ValueError("model scope does not match optimization scope")
+        if metadata["model_name"] != "GPR":
+            raise ValueError(
+                "optimization currently requires a persisted GPR with uncertainty; "
+                f"received {metadata['model_name']}"
+            )
+        artifact_path = metadata.get("artifact_path")
+        if not artifact_path or not Path(artifact_path).is_file():
+            raise ValueError(f"model artifact is unavailable: {request.model_id}")
+        return joblib.load(artifact_path), metadata
+
     def recommend(self, request: OptimizationRequest) -> dict[str, Any]:
         rows = self._rows_for_scope(request.scope)
         if not rows:
@@ -449,8 +734,13 @@ class Topic2Service:
             .reset_index(drop=True)
         )
         profile = build_data_profile(frame.to_dict("records"))
-        bundle = compile_evidence(request.scope, request.evidence)
-        prior_spec = compile_prior_spec(bundle)
+        optimization_model, model_metadata = self._load_optimization_model(request)
+        governed_prior = self._verified_governed_prior(request)
+        prior_spec = (
+            governed_prior.prior_spec
+            if governed_prior is not None
+            else {"prior_spec_version": PRIOR_SPEC_VERSION, "range_preferences": []}
+        )
         # Prior–Data Conflict：训练行即观测，检查证据是否被目标数据否定。
         conflict_report = compile_conflict_report(
             prior_spec,
@@ -459,6 +749,25 @@ class Topic2Service:
             lower_is_better=request.scope.target == "roughness_um",
         )
         prior_spec = apply_conflict_multiplier(prior_spec, conflict_report)
+        if governed_prior is not None:
+            governed_prior = GovernedPriorArtifact(
+                prior_spec=prior_spec,
+                approval_ids=governed_prior.approval_ids,
+                evidence_ids=governed_prior.evidence_ids,
+                source_trace=(
+                    *governed_prior.source_trace,
+                    {"step": "prior_data_conflict", "report": conflict_report},
+                ),
+                compiler_version=governed_prior.compiler_version,
+                scope=governed_prior.scope,
+                content_hash=compute_prior_content_hash(
+                    prior_spec,
+                    list(governed_prior.approval_ids),
+                    governed_prior.scope,
+                    governed_prior.compiler_version,
+                ),
+                verification=governed_prior.verification,
+            )
         random_seed = (
             request.random_seed
             if request.random_seed is not None
@@ -478,13 +787,14 @@ class Topic2Service:
             frame,
             request.scope.target,
             request.machine_bounds,
-            prior_spec,
+            governed_prior,
             beta,
             lambda_0,
             alpha,
             profile.n_unique_designs,
             n_candidates,
             random_seed,
+            model=optimization_model,
         )
         run_id = new_run_id("bo")
         recommendation_id = f"recommendation-{canonical_hash({'scope': request.scope.model_dump(mode='json'), 'dataset': self.repository.latest_dataset(), 'optimization': optimization})[:16]}"
@@ -501,14 +811,25 @@ class Topic2Service:
         )
         manifest.update(
             {
-                "candidate_models": ["GPR"],
-                "selected_model": "GPR",
-                "model_version": MODEL_CODE_VERSION,
-                "evidence_candidates": [item.evidence_id for item in bundle.candidates],
-                "evidence_accepted": [item.evidence_id for item in bundle.accepted],
-                "evidence_rejected": bundle.rejected,
-                "evidence_versions": [item.version for item in bundle.accepted],
-                "applicability_results": bundle.applicability_results,
+                "candidate_models": [model_metadata["model_name"]],
+                "selected_model": model_metadata["model_name"],
+                "model_id": model_metadata.get("model_id"),
+                "model_policy_run_id": request.model_policy_run_id,
+                "model_version": model_metadata["model_version"],
+                "evidence_candidates": list(
+                    governed_prior.evidence_ids if governed_prior else ()
+                ),
+                "evidence_accepted": list(
+                    governed_prior.evidence_ids if governed_prior else ()
+                ),
+                "evidence_rejected": [],
+                "evidence_versions": [],
+                "applicability_results": [],
+                "governed_prior_artifact_id": (
+                    request.governed_prior_artifact.artifact_id
+                    if request.governed_prior_artifact
+                    else None
+                ),
                 "conflict_report": conflict_report,
                 "optimization_method": optimization["optimization_method"],
                 "optimization_config": {
@@ -525,10 +846,19 @@ class Topic2Service:
         payload = {
             "run_id": run_id,
             "recommendation_id": recommendation_id,
+            "model_id": model_metadata.get("model_id"),
+            "model_policy_run_id": request.model_policy_run_id,
             "conflict_report": conflict_report,
+            "governed_prior_artifact": (
+                request.governed_prior_artifact.model_dump(mode="json")
+                if request.governed_prior_artifact
+                else None
+            ),
             **optimization,
         }
-        self.repository.save_recommendation(recommendation_id, run_id, None, payload)
+        self.repository.save_recommendation(
+            recommendation_id, run_id, request.model_id, payload
+        )
         self._export_json("optimization_result.json", payload, run_id)
         self._export_json("run_manifest.json", manifest, run_id)
         self._export_json("database_statistics.json", self.repository.statistics())

@@ -8,6 +8,7 @@ from typing import Any
 from ultrafast_knowledge.literature.canonicalizer import normalize_doi, normalize_title
 from ultrafast_knowledge.literature.chunk_builder import build_chunks
 from ultrafast_knowledge.literature.deduplicator import canonical_paper_id, find_canonical_paper
+from ultrafast_knowledge.literature.extraction import EXTRACTION_STATUSES, ExtractionStatus
 from ultrafast_knowledge.literature.extraction.extractor import (
     build_extraction_llm_client,
     extract_paper_metadata,
@@ -16,6 +17,7 @@ from ultrafast_knowledge.literature.extraction.schemas import PaperMetadata
 from ultrafast_knowledge.literature.inventory import discover_inventory, inventory_summary
 from ultrafast_knowledge.literature.quality import build_quality_report
 from ultrafast_knowledge.literature.raw_pdf_loader import parse_pdf
+from ultrafast_knowledge.literature.schemas import LiteratureSectionData
 from ultrafast_knowledge.literature.section_parser import parse_sections
 from ultrafast_knowledge.literature.source_classifier import (
     classify_source_root,
@@ -72,9 +74,9 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
         "metadata_enrichment": {
             "llm_available": False,
             "papers_enriched": 0,
-            "with_llm": 0,
-            "rule_only_abstained": 0,
+            **{status: 0 for status in sorted(EXTRACTION_STATUSES)},
         },
+        "failures": [],
         "errors": [],
     }
     _insert_job(result, now)
@@ -102,6 +104,14 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                 )
                 result["ingested_count" if inserted else "skipped_count"] += 1
         conn.commit()
+    cfg = load_config()
+    llm_client = build_extraction_llm_client()
+    result["metadata_enrichment"]["llm_available"] = llm_client is not None
+    if llm_client is None:
+        result["errors"].append(
+            "metadata enrichment: LLM 不可用 → 语义角色 abstain（允许 unknown，禁止猜）"
+        )
+
     paper_map: dict[str, str] = {}
     if selected_mode in {"structured_only", "structured_first_with_pdf_backfill", "mixed_unresolved"}:
         for structured_root in discover_structured_roots(root_path):
@@ -110,31 +120,67 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                 result["errors"].extend(loaded["errors"])
                 result["failed_count"] += len(loaded["errors"])
                 artifact_id = _structured_artifact_id(structured_root)
-                with get_connection() as conn:
-                    for card_model in loaded["cards"]:
-                        card = card_model.model_dump(mode="json")
-                        paper, created, needs_review = _upsert_paper(conn, card, artifact_id, source_role="structured_metadata")
+                for card_model in loaded["cards"]:
+                    card = card_model.model_dump(mode="json")
+                    stage = "structured_upsert_paper"
+                    try:
+                        # One paper per transaction: a later card failure cannot
+                        # roll back an earlier successfully enriched paper.
+                        with get_connection() as conn:
+                            paper, created, needs_review = _upsert_paper(
+                                conn,
+                                card,
+                                artifact_id,
+                                source_role="structured_metadata",
+                            )
+                            stage = "structured_metadata_enrichment"
+                            sections = _load_paper_sections(conn, paper["paper_id"])
+                            metadata = extract_paper_metadata(
+                                paper["paper_id"],
+                                sections,
+                                page_count=max((item.page_end for item in sections), default=1),
+                                llm_client=llm_client if sections else None,
+                                paper_title=paper.get("canonical_title") or "",
+                            )
+                            if not sections:
+                                metadata.warnings.append(
+                                    "structured literature has no stored full text; semantic fields abstained"
+                                )
+                            _persist_extraction(conn, paper, metadata)
                         paper_map[card["paper_id"]] = paper["paper_id"]
                         result["paper_count"] += int(created)
                         result["needs_review_count"] += int(needs_review)
-                    candidates = loaded["candidates"] or loaded["claims"]
-                    for candidate in candidates:
-                        source_paper_id = str(candidate.get("paper_id") or "")
-                        canonical_id = paper_map.get(source_paper_id, source_paper_id or None)
-                        if _ingest_candidate(conn, candidate, canonical_id):
-                            result["candidate_count"] += 1
-                    conn.commit()
-            except Exception as exc:
+                        _increment_metadata_status(result, metadata.extraction_status)
+                    except Exception as exc:  # noqa: BLE001 - continue with remaining papers
+                        _record_paper_failure(
+                            result,
+                            source=str(structured_root),
+                            stage=stage,
+                            exc=exc,
+                            paper_id=str(card.get("paper_id") or ""),
+                        )
+                stage = "structured_candidates"
+                try:
+                    with get_connection() as conn:
+                        candidates = loaded["candidates"] or loaded["claims"]
+                        for candidate in candidates:
+                            source_paper_id = str(candidate.get("paper_id") or "")
+                            canonical_id = paper_map.get(source_paper_id, source_paper_id or None)
+                            if _ingest_candidate(conn, candidate, canonical_id):
+                                result["candidate_count"] += 1
+                except Exception as exc:  # noqa: BLE001 - candidate import is independently retryable
+                    result["failed_count"] += 1
+                    result["errors"].append(
+                        f"{structured_root} [stage={stage}] {type(exc).__name__}: {exc}"
+                    )
+            except Exception as exc:  # noqa: BLE001 - isolate malformed structured roots
                 result["failed_count"] += 1
-                result["errors"].append(f"{structured_root}: {exc}")
+                result["errors"].append(
+                    f"{structured_root} [stage=load_structured] {type(exc).__name__}: {exc}"
+                )
     if selected_mode in {"raw_pdf_only", "structured_first_with_pdf_backfill", "mixed_unresolved"}:
-        cfg = load_config()
         archive_dir = resolve_path(cfg.get("literature", {}).get("archive_dir", "data/literature_archive"))
         chunk_cfg = cfg.get("rag", {}).get("chunking", {})
-        llm_client = build_extraction_llm_client()
-        result["metadata_enrichment"]["llm_available"] = llm_client is not None
-        if llm_client is None:
-            result["errors"].append("metadata enrichment: LLM 不可用 → 语义角色 abstain（允许 unknown，禁止猜）")
         pdf_records = [record for record in records if record.asset_type == "raw_pdf"]
         seen_sha: set[str] = set()
         for record in pdf_records:
@@ -142,6 +188,14 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                 result["skipped_count"] += 1
                 continue
             seen_sha.add(record.sha256)
+            stage = "duplicate_check"
+            paper: dict[str, Any] | None = None
+            artifact_ingested = 0
+            paper_created = 0
+            paper_needs_review = 0
+            sections_created = 0
+            chunks_created = 0
+            metadata_status: str | None = None
             try:
                 if not force:
                     with get_connection() as conn:
@@ -158,16 +212,65 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                                 "SELECT 1 FROM literature_chunk WHERE artifact_id=? LIMIT 1",
                                 (existing_artifact["artifact_id"],),
                             ).fetchone()
-                            status = conn.execute(
-                                "SELECT parse_status FROM literature_artifact WHERE artifact_id=?",
-                                (existing_artifact["artifact_id"],),
-                            ).fetchone()
-                            if linked and (chunked or (status and status["parse_status"] == "needs_ocr")):
+                            # Only a linked and chunked artifact is complete.
+                            # needs_ocr/ocr_retryable are deliberately retried.
+                            if linked and chunked:
                                 result["skipped_count"] += 1
                                 continue
+                stage = "parse_pdf"
                 parsed = parse_pdf(record.path, archive_dir)
+                if parsed.parse_status == "needs_ocr":
+                    stage = "ocr"
+                    try:
+                        parsed = _recover_needs_ocr(parsed)
+                    except Exception as exc:  # noqa: BLE001 - persist retryable OCR state
+                        parsed.artifact["parse_status"] = "ocr_retryable"
+                        parsed.artifact["error_message"] = (
+                            f"stage=ocr; {type(exc).__name__}: {exc}"
+                        )
+                        with get_connection() as conn:
+                            artifact_created = _register_artifact(
+                                conn,
+                                parsed.artifact,
+                                refresh_existing=True,
+                            )
+                            paper, created, needs_review = _upsert_paper(
+                                conn,
+                                parsed.metadata,
+                                parsed.artifact["artifact_id"],
+                                source_role="original_pdf",
+                                prefer_existing=True,
+                            )
+                            failed_metadata = PaperMetadata(
+                                paper_id=paper["paper_id"],
+                                extraction_status=ExtractionStatus.FAILED.value,
+                                warnings=[parsed.artifact["error_message"]],
+                            )
+                            _persist_extraction(conn, paper, failed_metadata)
+                        result["ingested_count"] += int(artifact_created)
+                        result["paper_count"] += int(created)
+                        result["needs_review_count"] += int(needs_review)
+                        result["needs_ocr_count"] += 1
+                        _increment_metadata_status(
+                            result,
+                            ExtractionStatus.FAILED.value,
+                        )
+                        _record_paper_failure(
+                            result,
+                            source=record.path,
+                            stage=stage,
+                            exc=exc,
+                            paper_id=paper["paper_id"],
+                        )
+                        continue
+                stage = "persist_artifact"
                 with get_connection() as conn:
-                    artifact_created = _register_artifact(conn, parsed.artifact, force=force)
+                    artifact_created = _register_artifact(
+                        conn,
+                        parsed.artifact,
+                        force=force,
+                        refresh_existing=True,
+                    )
                     if force:
                         conn.execute(
                             "DELETE FROM rag_index_entry WHERE chunk_id IN (SELECT chunk_id FROM literature_chunk WHERE artifact_id=?)",
@@ -189,10 +292,14 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                             conn.commit()
                             continue
                     if parsed.parse_status == "failed":
-                        result["failed_count"] += 1
-                        result["errors"].append(f"{record.path}: {parsed.error_message}")
-                        conn.commit()
+                        _record_paper_failure(
+                            result,
+                            source=record.path,
+                            stage="parse_pdf",
+                            exc=RuntimeError(parsed.error_message or "PDF parse failed"),
+                        )
                         continue
+                    stage = "upsert_paper"
                     paper, created, needs_review = _upsert_paper(
                         conn,
                         parsed.metadata,
@@ -200,12 +307,9 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                         source_role="original_pdf",
                         prefer_existing=True,
                     )
-                    result["paper_count"] += int(created)
-                    result["needs_review_count"] += int(needs_review)
-                    if parsed.parse_status == "needs_ocr":
-                        result["needs_ocr_count"] += 1
-                        conn.commit()
-                        continue
+                    paper_created = int(created)
+                    paper_needs_review = int(needs_review)
+                    stage = "parse_sections"
                     sections = parse_sections(paper["paper_id"], parsed.artifact["artifact_id"], parsed.pages)
                     for section in sections:
                         values = section.model_dump(mode="json")
@@ -218,7 +322,8 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                             """,
                             values,
                         )
-                        result["section_count"] += max(cursor.rowcount, 0)
+                        sections_created += max(cursor.rowcount, 0)
+                    stage = "metadata_enrichment"
                     paper_metadata = extract_paper_metadata(
                         paper["paper_id"],
                         sections,
@@ -227,13 +332,13 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                         paper_title=paper.get("canonical_title") or "",
                     )
                     _persist_extraction(conn, paper, paper_metadata)
-                    result["metadata_enrichment"]["papers_enriched"] += 1
-                    result["metadata_enrichment"][paper_metadata.extraction_status] += 1
+                    metadata_status = paper_metadata.extraction_status
                     paper["primary_material"] = json.dumps(paper_metadata.primary_material, ensure_ascii=False)
                     paper["primary_material_grade"] = json.dumps(paper_metadata.primary_material_grade, ensure_ascii=False)
                     paper["primary_process"] = paper_metadata.primary_process
                     paper["material_roles"] = json.dumps(paper_metadata.mention_roles(), ensure_ascii=False)
                     paper["process_roles"] = json.dumps(paper_metadata.process_roles(), ensure_ascii=False)
+                    stage = "build_chunks"
                     chunks = build_chunks(
                         _paper_for_chunk(paper),
                         sections,
@@ -244,25 +349,25 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                         include_references=bool(cfg.get("literature", {}).get("include_references_section", False)),
                     )
                     for chunk in chunks:
-                        values = chunk.model_dump(mode="json")
-                        values["metadata_json"] = json.dumps(values.pop("metadata"), ensure_ascii=False)
-                        values["active"] = int(values["active"])
-                        values["created_at"] = utc_now_iso()
-                        values["updated_at"] = values["created_at"]
-                        cursor = conn.execute(
-                            """
-                            INSERT OR IGNORE INTO literature_chunk
-                            (chunk_id,paper_id,section_id,artifact_id,chunk_index,page_start,page_end,section_type,section_title,content,content_hash,token_estimate,metadata_json,evidence_level,review_status,active,created_at,updated_at)
-                            VALUES (:chunk_id,:paper_id,:section_id,:artifact_id,:chunk_index,:page_start,:page_end,:section_type,:section_title,:content,:content_hash,:token_estimate,:metadata_json,:evidence_level,:review_status,:active,:created_at,:updated_at)
-                            """,
-                            values,
-                        )
-                        result["chunk_count"] += max(cursor.rowcount, 0)
-                    result["ingested_count"] += int(artifact_created)
-                    conn.commit()
-            except Exception as exc:
-                result["failed_count"] += 1
-                result["errors"].append(f"{record.path}: {exc}")
+                        cursor = _insert_chunk(conn, chunk, ignore_existing=True)
+                        chunks_created += max(cursor.rowcount, 0)
+                    artifact_ingested = int(artifact_created)
+                # Only publish counters after the per-paper transaction commits.
+                result["ingested_count"] += artifact_ingested
+                result["paper_count"] += paper_created
+                result["needs_review_count"] += paper_needs_review
+                result["section_count"] += sections_created
+                result["chunk_count"] += chunks_created
+                if metadata_status is not None:
+                    _increment_metadata_status(result, metadata_status)
+            except Exception as exc:  # noqa: BLE001 - isolate failure to this paper
+                _record_paper_failure(
+                    result,
+                    source=record.path,
+                    stage=stage,
+                    exc=exc,
+                    paper_id=(paper.get("paper_id") if paper is not None else ""),
+                )
     result["status"] = "completed_with_errors" if result["failed_count"] else "completed"
     result["quality_report"] = build_quality_report()
     _finish_job(result)
@@ -310,13 +415,162 @@ def get_paper_chunks(paper_id: str) -> list[dict[str, Any]]:
         return [dict(row) for row in conn.execute("SELECT * FROM literature_chunk WHERE paper_id = ? ORDER BY chunk_index", (paper_id,)).fetchall()]
 
 
-def _register_artifact(conn, artifact: dict[str, Any], force: bool = False) -> bool:
+def _increment_metadata_status(result: dict[str, Any], status: str) -> None:
+    normalized = status if status in EXTRACTION_STATUSES else ExtractionStatus.FAILED.value
+    result["metadata_enrichment"]["papers_enriched"] += 1
+    result["metadata_enrichment"][normalized] += 1
+
+
+def _record_paper_failure(
+    result: dict[str, Any],
+    *,
+    source: str,
+    stage: str,
+    exc: Exception,
+    paper_id: str = "",
+) -> None:
+    failure = {
+        "source": str(source),
+        "paper_id": paper_id,
+        "stage": stage,
+        "error_type": type(exc).__name__,
+        "error_message": str(exc),
+        "retryable": stage in {
+            "parse_pdf",
+            "ocr",
+            "persist_artifact",
+            "upsert_paper",
+            "parse_sections",
+            "metadata_enrichment",
+            "build_chunks",
+            "structured_upsert_paper",
+            "structured_metadata_enrichment",
+        },
+    }
+    result["failed_count"] += 1
+    result["failures"].append(failure)
+    result["errors"].append(
+        f"{source} [stage={stage}] {failure['error_type']}: {failure['error_message']}"
+    )
+
+
+def _load_paper_sections(conn, paper_id: str) -> list[LiteratureSectionData]:
+    rows = conn.execute(
+        """
+        SELECT section_id,paper_id,artifact_id,section_type,section_title,page_start,
+               page_end,text,text_hash,parser_version
+        FROM literature_section
+        WHERE paper_id=?
+        ORDER BY page_start, section_id
+        """,
+        (paper_id,),
+    ).fetchall()
+    return [LiteratureSectionData.model_validate(dict(row)) for row in rows]
+
+
+def _insert_chunk(conn, chunk, *, ignore_existing: bool):
+    values = chunk.model_dump(mode="json")
+    values["metadata_json"] = json.dumps(values.pop("metadata"), ensure_ascii=False)
+    values["active"] = int(values["active"])
+    values["created_at"] = utc_now_iso()
+    values["updated_at"] = values["created_at"]
+    conflict = "OR IGNORE " if ignore_existing else ""
+    return conn.execute(
+        f"""
+        INSERT {conflict}INTO literature_chunk
+        (chunk_id,paper_id,section_id,artifact_id,chunk_index,page_start,page_end,
+         section_type,section_title,content,content_hash,token_estimate,metadata_json,
+         evidence_level,review_status,active,created_at,updated_at)
+        VALUES
+        (:chunk_id,:paper_id,:section_id,:artifact_id,:chunk_index,:page_start,:page_end,
+         :section_type,:section_title,:content,:content_hash,:token_estimate,:metadata_json,
+         :evidence_level,:review_status,:active,:created_at,:updated_at)
+        """,
+        values,
+    )
+
+
+def _recover_needs_ocr(parsed):
+    """Resolve a scanned PDF into page text or raise a retryable, explicit error."""
+    init_database()
+    ocr_config = load_config().get("parsers", {}).get("paddleocr", {})
+    if not bool(ocr_config.get("enabled", True)):
+        raise RuntimeError("PaddleOCR is disabled by parsers.paddleocr.enabled")
+
+    source_hash = str(parsed.artifact["sha256"])
+    pages_by_number: dict[int, list[str]] = {}
+    with get_connection() as conn:
+        cached = conn.execute(
+            "SELECT document_id FROM ocr_document WHERE source_hash=? ORDER BY created_at DESC LIMIT 1",
+            (source_hash,),
+        ).fetchone()
+        if cached:
+            rows = conn.execute(
+                """
+                SELECT page_number,content FROM document_element
+                WHERE document_id=? ORDER BY page_number, rowid
+                """,
+                (cached["document_id"],),
+            ).fetchall()
+            for row in rows:
+                pages_by_number.setdefault(int(row["page_number"]), []).append(row["content"])
+
+    if not pages_by_number:
+        from ultrafast_integrations.ocr import PaddleOcrProvider
+        from ultrafast_integrations.storage.ocr_repository import OcrDocumentRepository
+
+        provider = PaddleOcrProvider(
+            parser_version=str(ocr_config.get("parser_version") or "3.x-adapter-1.0")
+        )
+        document = provider.parse(
+            {
+                "artifact_id": parsed.artifact["artifact_id"],
+                "path": parsed.artifact.get("archived_path") or parsed.artifact["original_path"],
+                "sha256": source_hash,
+            }
+        )
+        if not document.elements:
+            raise RuntimeError("PaddleOCR returned no text elements")
+        OcrDocumentRepository().save(document)
+        for element in document.elements:
+            pages_by_number.setdefault(int(element.page_number), []).append(element.content)
+
+    from ultrafast_knowledge.literature.schemas import PageText
+
+    pages = [
+        PageText(page_number=page, text="\n".join(parts))
+        for page, parts in sorted(pages_by_number.items())
+        if any(part.strip() for part in parts)
+    ]
+    if not pages:
+        raise RuntimeError("PaddleOCR produced only blank text")
+    parsed.pages = pages
+    parsed.page_count = max(page.page_number for page in pages)
+    parsed.average_chars_per_page = sum(len(page.text.strip()) for page in pages) / len(pages)
+    parsed.parse_status = "parsed_with_ocr"
+    parsed.error_message = ""
+    parsed.artifact["parse_status"] = parsed.parse_status
+    parsed.artifact["parser_name"] = "paddleocr"
+    parsed.artifact["parser_version"] = str(
+        ocr_config.get("parser_version") or "3.x-adapter-1.0"
+    )
+    parsed.artifact["error_message"] = ""
+    return parsed
+
+
+def _register_artifact(
+    conn,
+    artifact: dict[str, Any],
+    force: bool = False,
+    *,
+    refresh_existing: bool = False,
+) -> bool:
     existing = conn.execute(
         "SELECT artifact_id FROM literature_artifact WHERE sha256 = ? AND asset_type = ?",
         (artifact["sha256"], artifact["asset_type"]),
     ).fetchone()
     if existing:
-        if force:
+        if force or refresh_existing:
             conn.execute(
                 """
                 UPDATE literature_artifact SET archived_path=?, parse_status=?, parser_name=?, parser_version=?,
@@ -412,7 +666,14 @@ def _upsert_paper(conn, metadata: dict[str, Any], artifact_id: str | None, sourc
         }
         conn.execute(
             """
-            INSERT INTO literature_paper VALUES
+            INSERT INTO literature_paper
+            (paper_id,canonical_title,normalized_title,authors,year,doi,source,url,
+             scenario_id,material,material_grade,component_type,process_type,laser_type,
+             wavelength_nm,pulse_width_fs,power_or_energy,frequency_kHz,scan_speed_mm_s,
+             beam_shape,environment,geometry_json,quality_metrics_json,defects_json,
+             measurement_methods_json,usable_for_json,not_usable_for_json,evidence_level,
+             review_status,canonical_artifact_id,created_at,updated_at)
+            VALUES
             (:paper_id,:canonical_title,:normalized_title,:authors,:year,:doi,:source,:url,:scenario_id,:material,:material_grade,:component_type,:process_type,:laser_type,:wavelength_nm,:pulse_width_fs,:power_or_energy,:frequency_kHz,:scan_speed_mm_s,:beam_shape,:environment,:geometry_json,:quality_metrics_json,:defects_json,:measurement_methods_json,:usable_for_json,:not_usable_for_json,:evidence_level,:review_status,:canonical_artifact_id,:created_at,:updated_at)
             """,
             paper,
@@ -461,7 +722,16 @@ def _persist_extraction(conn, paper: dict[str, Any], metadata: PaperMetadata) ->
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
-                    stable_id("mention", paper["paper_id"], kind, canonical_id, mention.get("role"), mention.get("raw_text")),
+                    stable_id(
+                        "mention",
+                        paper["paper_id"],
+                        kind,
+                        canonical_id,
+                        mention.get("page"),
+                        mention.get("section_id"),
+                        mention.get("evidence_span"),
+                        mention.get("raw_text"),
+                    ),
                     paper["paper_id"],
                     kind,
                     mention.get("raw_text"),

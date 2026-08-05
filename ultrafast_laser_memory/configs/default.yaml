@@ -3,7 +3,7 @@ app:
   version: "0.2.0"
   formal_entry: "ultrafast"
   api_host: "127.0.0.1"
-  api_port: 8000
+  api_port: 8011
 
 agent:
   runtime_mode: "capability_discovery"
@@ -69,7 +69,7 @@ knowledge_bootstrap:
   max_sources_per_chat: 5
   create_review_tasks: true
   allow_llm_prior_candidates: true
-  allow_mock_web_search: true
+  allow_mock_web_search: false
 
 equipment:
   require_active_profile_for_bo: true

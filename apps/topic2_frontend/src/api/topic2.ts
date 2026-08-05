@@ -10,6 +10,7 @@ import type {
   EvidenceCompileResult,
   ExperimentRow,
   HealthResponse,
+  GovernedPriorArtifactPayload,
   MaterialItem,
   ModelInfo,
   ModelPolicyResult,
@@ -29,7 +30,9 @@ export interface ModelPolicyRequest {
 export interface OptimizationRequest {
   scope: TaskScope
   machine_bounds: Record<string, { lower: number; upper: number }>
-  evidence: Evidence[]
+  model_id?: string | null
+  model_policy_run_id?: string | null
+  governed_prior_artifact?: GovernedPriorArtifactPayload | null
   n_candidates?: number
   random_seed?: number
 }
@@ -105,10 +108,15 @@ export const topic2Api = {
     return request(config.topic2ApiUrl, 'POST', '/e2p/model-policy', requestBody)
   },
 
-  trainModels(scope: TaskScope): Promise<ModelTrainingResult> {
+  trainModels(
+    scope: TaskScope,
+    candidateModels: string[] | null = null,
+    modelPolicyRunId: string | null = null,
+  ): Promise<ModelTrainingResult> {
     return request(config.topic2ApiUrl, 'POST', '/models/train', {
       scope,
-      candidate_models: null,
+      candidate_models: candidateModels,
+      model_policy_run_id: modelPolicyRunId,
     })
   },
 
@@ -138,5 +146,18 @@ export const topic2Api = {
 
   getRun(runId: string): Promise<RunRecord> {
     return request(config.topic2ApiUrl, 'GET', `/runs/${runId}`)
+  },
+
+  saveTaskContext(
+    taskContextId: string,
+    version: number,
+    snapshot: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return request(
+      config.topic2ApiUrl,
+      'PUT',
+      `/task-contexts/${encodeURIComponent(taskContextId)}/versions/${version}`,
+      snapshot,
+    )
   },
 }

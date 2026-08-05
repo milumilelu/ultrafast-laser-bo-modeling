@@ -69,13 +69,18 @@ export interface DatabaseStatistics {
 }
 
 export interface TaskScope {
+  task_context_id?: string | null
+  task_context_version?: number | null
   material: string
+  material_grade?: string | null
   laser_type: LaserType
   equipment_id: string
   laser_id?: string | null
   machine_id?: string | null
   geometry_type: string
   target: TargetName
+  process_parameters?: Record<string, unknown>
+  device_properties?: Record<string, unknown>
 }
 
 export interface ProcessParameters {
@@ -199,9 +204,24 @@ export interface PriorSpec {
   range_preferences: RangePreference[]
 }
 
+export interface GovernedPriorArtifactPayload {
+  artifact_id: string
+  prior_spec: PriorSpec
+  review_ids: string[]
+  evidence_ids: string[]
+  approval_trace: Record<string, unknown>[]
+  compiler_version: string
+  scope: Record<string, unknown>
+  content_hash: string
+  verification: 'repository_verified'
+}
+
 export interface OptimizationResult {
   run_id: string
   recommendation_id: string
+  model_id: string | null
+  model_policy_run_id: string | null
+  model_source: 'fitted_for_optimization' | 'persisted_model_artifact'
   optimization_method: string
   recommended_parameters: Record<string, number>
   vanilla_recommended_parameters: Record<string, number>
@@ -215,6 +235,7 @@ export interface OptimizationResult {
   }
   machine_bounds: Record<string, { lower: number; upper: number }>
   prior_spec: PriorSpec
+  governed_prior_artifact: GovernedPriorArtifactPayload | null
 }
 
 export interface RunSummary {

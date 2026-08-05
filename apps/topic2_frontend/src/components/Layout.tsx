@@ -12,6 +12,7 @@ import type { PageName } from '../stores/pageContext'
 import { AgentSidebar } from './AgentSidebar'
 import { StatusBadge } from './StatusBadge'
 import { TaskContextBar } from './TaskContextBar'
+import { TaskContextSync } from './TaskContextSync'
 
 const NAV_ITEMS: { to: string; label: string; page: PageName }[] = [
   { to: '/', label: '首页', page: 'home' },
@@ -56,6 +57,7 @@ export function Layout() {
 
   return (
     <div className="app-shell">
+      <TaskContextSync />
       <header className="app-header">
         <span className="brand">超快激光加工工艺智能规划系统</span>
         {config.acceptanceMode && <StatusBadge tone="info">验收模式</StatusBadge>}

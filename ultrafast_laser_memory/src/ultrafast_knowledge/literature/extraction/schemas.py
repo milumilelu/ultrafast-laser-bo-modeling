@@ -8,6 +8,7 @@ from ultrafast_knowledge.literature.extraction import (
     EXTRACTION_METHODS,
     EXTRACTION_STATUSES,
     EXTRACTION_VERSION,
+    ExtractionStatus,
     MaterialRole,
     ProcessRole,
 )
@@ -118,15 +119,15 @@ class PaperMetadata(BaseModel):
     geometry: str = ""
     material_mentions: list[MaterialMention] = Field(default_factory=list)
     process_mentions: list[ProcessMention] = Field(default_factory=list)
-    extraction_status: str = "rule_only_abstained"
+    extraction_status: str = ExtractionStatus.RULE_ONLY_ABSTAINED.value
     extractor_version: str = EXTRACTION_VERSION
     warnings: list[str] = Field(default_factory=list)
 
     @field_validator("extraction_status", mode="before")
     @classmethod
     def _coerce_status(cls, value: Any) -> str:
-        text = str(value or "rule_only_abstained")
-        return text if text in EXTRACTION_STATUSES else "failed"
+        text = str(value or ExtractionStatus.RULE_ONLY_ABSTAINED.value)
+        return text if text in EXTRACTION_STATUSES else ExtractionStatus.FAILED.value
 
     def as_dict(self) -> dict[str, Any]:
         data = self.model_dump(mode="json")

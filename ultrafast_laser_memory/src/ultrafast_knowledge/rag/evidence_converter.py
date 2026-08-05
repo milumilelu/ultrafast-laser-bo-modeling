@@ -1,7 +1,8 @@
 """RAG → EvidenceClaim → Topic2 Evidence[] 转换链（唯一转换入口）。
 
-RAG 负责发现证据（EvidencePack），本转换器用确定性抽取把已审核文献的
-数值观测编译为 Topic2 Evidence[]，供 E2P compile/applicability/BO 消费。
+RAG 负责发现证据（EvidencePack），本转换器用确定性抽取把文献中的
+数值观测编译为待审核 Topic2 Evidence candidate[]。来源文献已审核不等于
+新生成的数值/区间 claim 已获批准；candidate 必须另行治理后才能进入 E2P/BO。
 LLM 不参与数值编译；参数名/单位/范围均来自受控抽取器。
 """
 
@@ -60,7 +61,7 @@ def rag_evidence_to_topic2(
     top_k: int = 20,
     include_unreviewed_candidates: bool = False,
 ) -> dict[str, Any]:
-    """按任务 scope 检索 RAG，抽取参数观测并编译为 Topic2 Evidence[]。"""
+    """按任务 scope 检索 RAG，抽取参数观测并生成待审核 Evidence[]。"""
     material = task_scope.get("material")
     target = task_scope.get("target")
     if target not in SUPPORTED_TARGETS:
@@ -168,7 +169,9 @@ def rag_evidence_to_topic2(
                     "source_id": paper,
                     "review_id": None,
                 },
-                "review_status": "approved" if not bucket["unreviewed"] else "pending",
+                # 转换器只产 candidate。即使来源 chunk 已审核，聚合/单位换算/
+                # 单点扩区间均形成了新 claim，不能继承来源的 approval。
+                "review_status": "pending",
                 "version": "1",
             }
         )

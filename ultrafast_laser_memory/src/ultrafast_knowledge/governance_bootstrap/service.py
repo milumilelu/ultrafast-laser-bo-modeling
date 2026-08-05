@@ -13,7 +13,6 @@ from ultrafast_knowledge.governance_bootstrap.schemas import (
 from ultrafast_knowledge.governance_bootstrap.source_registry import register_external_source
 from ultrafast_knowledge.governance_bootstrap.web_search_client import (
     BaseWebSearchClient,
-    MockWebSearchClient,
 )
 from ultrafast_knowledge.governance_review.review_queue import create_review_task
 
@@ -28,7 +27,11 @@ def bootstrap_from_web(
     web_search_client: BaseWebSearchClient | None = None,
 ) -> BootstrapWebResponse:
     queries = generate_search_queries(request.task_spec, request.question, request.query_intent)
-    client = web_search_client or MockWebSearchClient()
+    if web_search_client is None:
+        raise RuntimeError(
+            "production web bootstrap requires an explicitly configured real search client; mock sources are demo-only"
+        )
+    client = web_search_client
     raw_sources = client.search(queries, max_sources=request.max_sources)
     sources = []
     candidates = []

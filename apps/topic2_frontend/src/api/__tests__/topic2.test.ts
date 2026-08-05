@@ -8,13 +8,13 @@ const base = '/api/v1'
 describe('url building', () => {
   it('resolves relative paths against the base without duplicating prefixes', () => {
     expect(resolveUrl('/api/v1', '/experiments')).toBe('/api/v1/experiments')
-    expect(resolveUrl('http://127.0.0.1:8002/api/v1', '/runs')).toBe(
-      'http://127.0.0.1:8002/api/v1/runs',
+    expect(resolveUrl('http://127.0.0.1:8010/api/v1', '/runs')).toBe(
+      'http://127.0.0.1:8010/api/v1/runs',
     )
   })
 
   it('rejects absolute urls passed to request', () => {
-    expect(() => resolveUrl('/api/v1', 'http://127.0.0.1:8002/api/v1/experiments')).toThrow(
+    expect(() => resolveUrl('/api/v1', 'http://127.0.0.1:8010/api/v1/experiments')).toThrow(
       /绝对 URL/,
     )
   })

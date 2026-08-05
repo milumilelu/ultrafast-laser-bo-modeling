@@ -91,3 +91,35 @@ def test_persist_extraction_idempotent(memory_root) -> None:
             (paper["paper_id"],),
         ).fetchone()["n"]
         assert count == len(metadata.material_mentions) + len(metadata.process_mentions)
+
+
+def test_mention_ids_include_page_section_and_span(memory_root) -> None:
+    init_database()
+    paper = {"paper_id": "paper-storage-pages", "canonical_title": "Repeated diamond"}
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO literature_paper (paper_id, canonical_title, created_at, updated_at) "
+            "VALUES (?,?,?,?)",
+            (paper["paper_id"], paper["canonical_title"], "t", "t"),
+        )
+    sections = [
+        _section("page-1", "methods", "Diamond and diamond.", page=1),
+        _section("page-2", "results", "Diamond.", page=2),
+    ]
+    metadata = extract_paper_metadata(paper["paper_id"], sections, llm_client=None, page_count=2)
+    with get_connection() as conn:
+        _persist_extraction(conn, paper, metadata)
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT mention_id,page,section_id,evidence_span
+            FROM literature_mention
+            WHERE paper_id=? AND canonical_id='Diamond'
+            ORDER BY page,evidence_span
+            """,
+            (paper["paper_id"],),
+        ).fetchall()
+    assert len(rows) == 3
+    assert len({row["mention_id"] for row in rows}) == 3
+    assert {row["page"] for row in rows} == {1, 2}
+    assert {row["section_id"] for row in rows} == {"page-1", "page-2"}

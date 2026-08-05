@@ -27,20 +27,20 @@ src/
 ## 启动
 
 ```bash
-# 1. 启动 Topic2 Backend（端口 8002，包含 API 与静态前端）
+# 1. 启动 Topic2 Backend（端口 8010，包含 API 与静态前端）
 cd <repo-root>
-PYTHONPATH=. python -m uvicorn apps.topic2_backend.main:app --host 127.0.0.1 --port 8002
+PYTHONPATH=. python -m uvicorn apps.topic2_backend.main:app --host 127.0.0.1 --port 8010
 
-# 2.（可选）启动 Agent 服务（端口 8000）
+# 2.（可选）启动 Agent 服务（端口 8011）
 cd ultrafast_laser_memory
-.venv\Scripts\python -m uvicorn ultrafast_memory.apps.api.main:app --host 127.0.0.1 --port 8000
+.venv\Scripts\python -m uvicorn ultrafast_app.api.main:app --host 127.0.0.1 --port 8011
 
 # 3. 前端开发模式（Vite，端口 5173，/api/v1 与 /agent-api 已配置代理）
 cd apps/topic2_frontend
 npm install
 npm run dev
 
-# 4. 生产构建（构建后由 Topic2 Backend 直接托管于 http://127.0.0.1:8002/）
+# 4. 生产构建（构建后由 Topic2 Backend 直接托管于 http://127.0.0.1:8010/）
 npm run build
 ```
 
@@ -57,7 +57,7 @@ npm run build -- --mode acceptance   # VITE_ACCEPTANCE_MODE=true
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `VITE_TOPIC2_API_URL` | `/api/v1`（同源代理 / 后端托管） | Topic2 Backend 基地址 |
-| `VITE_AGENT_API_URL` | `/agent-api`（Vite 代理 → 8000） | Agent 服务基地址 |
+| `VITE_AGENT_API_URL` | `/agent-api`（Vite 代理 → 8011） | Agent 服务基地址 |
 | `VITE_ACCEPTANCE_MODE` | `false` | 验收模式开关 |
 
 ## 核心机制

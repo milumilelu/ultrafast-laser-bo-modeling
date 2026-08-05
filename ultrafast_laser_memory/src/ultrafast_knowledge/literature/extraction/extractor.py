@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ultrafast_knowledge.literature.extraction import EXTRACTION_VERSION
+from ultrafast_knowledge.literature.extraction import EXTRACTION_VERSION, ExtractionStatus
 from ultrafast_knowledge.literature.extraction.candidates import (
     detect_geometry,
     detect_grades,
@@ -70,7 +70,7 @@ def extract_paper_metadata(
         primary_material_grade=detect_grades(full_text),
         geometry=detect_geometry(full_text),
         extractor_version=EXTRACTION_VERSION,
-        extraction_status="rule_only_abstained",
+        extraction_status=ExtractionStatus.RULE_ONLY_ABSTAINED.value,
     )
     if metadata.wavelength_nm is not None:
         metadata.wavelength_nm.page = _evidence_page(sections, metadata.wavelength_nm.raw_evidence)
@@ -92,18 +92,23 @@ def extract_paper_metadata(
         if payload:
             apply_llm_roles(material_candidates, process_candidates, payload)
             fields = extract_llm_fields(payload)
-            if fields["laser_type"]:
-                metadata.laser_type = fields["laser_type"]
-            if fields["wavelength_nm"]:
-                metadata.wavelength_nm = None if fields["wavelength_nm"] is None else _numeric_evidence(fields["wavelength_nm"], "nm")
-            if fields["pulse_width"]:
+            # A usable semantic response is authoritative for semantic fields.
+            # Explicit unknown/null must clear rule guesses rather than silently
+            # retaining a regex hit that the model could not confirm.
+            metadata.laser_type = fields["laser_type"]
+            metadata.wavelength_nm = (
+                _numeric_evidence(fields["wavelength_nm"], "nm")
+                if fields["wavelength_nm"] is not None
+                else None
+            )
+            metadata.pulse_width = None
+            if fields["pulse_width"] is not None:
                 metadata.pulse_width = _numeric_evidence(
                     fields["pulse_width"]["value"], fields["pulse_width"]["unit"], fields["pulse_width"]["raw_evidence"]
                 )
-            metadata.primary_material_grade.update(fields["material_grade"])
-            if fields["geometry"]:
-                metadata.geometry = fields["geometry"]
-            metadata.extraction_status = "extracted_with_llm"
+            metadata.primary_material_grade = fields["material_grade"]
+            metadata.geometry = fields["geometry"]
+            metadata.extraction_status = ExtractionStatus.EXTRACTED_WITH_LLM.value
         else:
             metadata.warnings.append("LLM role extraction returned no usable payload; roles abstained as unknown")
 

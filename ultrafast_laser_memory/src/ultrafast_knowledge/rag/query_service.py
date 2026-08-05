@@ -41,7 +41,7 @@ def query_rag(request: RagQueryRequest | dict[str, Any]) -> dict[str, Any]:
     stage = perf_counter()
     try:
         index = get_index_by_name(req.index_name)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - degraded responses are part of the API contract
         return _degraded_pack(req, "index_lookup", exc, total_started)
     index_lookup_ms = (perf_counter() - stage) * 1000
     if not index:
@@ -63,7 +63,7 @@ def query_rag(request: RagQueryRequest | dict[str, Any]) -> dict[str, Any]:
             )
             try:
                 results = _lexical_fallback(req, retrieval, stage)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - degraded responses are part of the API contract
                 return _degraded_pack(
                     req,
                     "retrieval",
@@ -95,11 +95,11 @@ def query_rag(request: RagQueryRequest | dict[str, Any]) -> dict[str, Any]:
                     max_chunks_per_paper=int(retrieval.get("max_chunks_per_paper", 3)),
                 )
                 _cache_put(cache_key, results)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - lexical fallback handles provider failures
                 retrieval_failure = exc
                 try:
                     results = _lexical_fallback(req, retrieval, stage)
-                except Exception:
+                except Exception:  # noqa: BLE001 - preserve the primary failure in the response
                     return _degraded_pack(
                         req,
                         "retrieval",
@@ -110,7 +110,10 @@ def query_rag(request: RagQueryRequest | dict[str, Any]) -> dict[str, Any]:
                     )
     retrieval_ms = (perf_counter() - stage) * 1000
     stage = perf_counter()
-    raw_hits = [*results.get("lexical_hits", []), *results.get("vector_hits", [])]
+    raw_hits = results.get("raw_hits") or [
+        *results.get("lexical_hits", []),
+        *results.get("vector_hits", []),
+    ]
     pack = build_evidence_pack(req.query, req.filters, results["hits"], purpose=req.purpose)
     pack["citations"] = build_citations(pack)
     evidence_pack_ms = (perf_counter() - stage) * 1000
@@ -140,7 +143,7 @@ def query_rag(request: RagQueryRequest | dict[str, Any]) -> dict[str, Any]:
     stage = perf_counter()
     try:
         _record_trace(req, results, pack)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - trace failure must not discard evidence
         pack["warnings"].append("RAG trace persistence unavailable; response was not discarded")
         pack["retrieval_metadata"]["trace_error_type"] = type(exc).__name__
     pack["retrieval_metadata"]["waterfall_ms"]["trace_write"] = round(
@@ -186,17 +189,16 @@ def _lexical_fallback(
     started: float,
 ) -> dict[str, Any]:
     lexical_limit = int(retrieval.get("lexical_top_k", 20))
-    lexical, _ = apply_metadata_filters_three_way(
-        SQLiteLexicalIndex().search(
-            normalize_query(req.query),
-            lexical_limit * 5 if req.filters else lexical_limit,
-        ),
-        req.filters,
+    raw_hits = SQLiteLexicalIndex().search(
+        normalize_query(req.query),
+        lexical_limit * 5 if req.filters else lexical_limit,
     )
+    lexical, _ = apply_metadata_filters_three_way(raw_hits, req.filters)
     lexical = rerank_hits(
         lexical, req.filters, req.purpose, min(req.top_k, lexical_limit)
     )
     return {
+        "raw_hits": raw_hits,
         "lexical_hits": lexical,
         "vector_hits": [],
         "hits": lexical,

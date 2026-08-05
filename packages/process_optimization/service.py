@@ -7,7 +7,16 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from packages.e2p.application.soft_prior import decayed_evidence_weight, log_prior_score
+from packages.e2p.application.prior_artifact import (
+    REPOSITORY_VERIFIED,
+    GovernedPriorArtifact,
+    compute_prior_content_hash,
+)
+from packages.e2p.application.soft_prior import (
+    PRIOR_SPEC_VERSION,
+    decayed_evidence_weight,
+    log_prior_score,
+)
 from packages.process_contracts.schemas import CORE_PARAMETER_NAMES, ParameterBounds
 from packages.process_modeling.model_registry import build_model
 
@@ -42,21 +51,54 @@ def _candidate_frame(
     return frame.clip(lower=lower, upper=upper, axis="columns")
 
 
+def _validated_prior_spec(
+    governed_prior: GovernedPriorArtifact | None,
+) -> dict[str, Any]:
+    if governed_prior is None:
+        return {"prior_spec_version": PRIOR_SPEC_VERSION, "range_preferences": []}
+    if not isinstance(governed_prior, GovernedPriorArtifact):
+        raise TypeError("BO only accepts GovernedPriorArtifact; naked prior_spec is forbidden")
+    preferences = governed_prior.prior_spec.get("range_preferences")
+    if not isinstance(preferences, list):
+        raise TypeError("GovernedPriorArtifact has an invalid prior_spec")
+    if preferences:
+        if governed_prior.verification != REPOSITORY_VERIFIED:
+            raise ValueError("GovernedPriorArtifact is not repository verified")
+        if not governed_prior.approval_ids or not governed_prior.evidence_ids:
+            raise ValueError("GovernedPriorArtifact is missing approval provenance")
+    expected_hash = compute_prior_content_hash(
+        governed_prior.prior_spec,
+        list(governed_prior.approval_ids),
+        governed_prior.scope,
+        governed_prior.compiler_version,
+    )
+    if governed_prior.content_hash != expected_hash:
+        raise ValueError("GovernedPriorArtifact content hash mismatch")
+    return governed_prior.prior_spec
+
+
 def recommend_with_soft_prior(
     training: pd.DataFrame,
     target: str,
     bounds: dict[str, ParameterBounds],
-    prior_spec: dict,
+    governed_prior: GovernedPriorArtifact | None,
     beta: float,
     lambda_0: float,
     alpha: float,
     n_unique_designs: int,
     n_candidates: int,
     random_seed: int,
+    model: Any | None = None,
 ) -> dict:
-    x = training[list(CORE_PARAMETER_NAMES)]
-    y = training[target].astype(float)
-    gpr = build_model("GPR", random_seed).fit(x, y)
+    prior_spec = _validated_prior_spec(governed_prior)
+    if model is None:
+        x = training[list(CORE_PARAMETER_NAMES)]
+        y = training[target].astype(float)
+        gpr = build_model("GPR", random_seed).fit(x, y)
+        model_source = "fitted_for_optimization"
+    else:
+        gpr = model
+        model_source = "persisted_model_artifact"
     candidates = _candidate_frame(bounds, n_candidates, random_seed)
     mean, std = _predict_gpr(gpr, candidates)
     raw_ucb = (-mean if target == "roughness_um" else mean) + beta * std
@@ -79,6 +121,7 @@ def recommend_with_soft_prior(
 
     return {
         "optimization_method": "GaussianProcess+UCB+E2PSoftPrior",
+        "model_source": model_source,
         "recommended_parameters": point(selected_index),
         "vanilla_recommended_parameters": point(vanilla_index),
         "recommendation_changed_by_evidence": selected_index != vanilla_index,

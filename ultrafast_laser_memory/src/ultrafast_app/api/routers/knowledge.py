@@ -66,7 +66,10 @@ def knowledge_bootstrap_web(request: BootstrapWebRequest) -> dict:
     from ultrafast_memory.db.init_db import init_database
 
     init_database()
-    return bootstrap_from_web(request).model_dump(mode="json")
+    try:
+        return bootstrap_from_web(request).model_dump(mode="json")
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/knowledge/candidates")

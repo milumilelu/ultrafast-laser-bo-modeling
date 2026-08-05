@@ -17,11 +17,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api/v1': {
-        target: 'http://127.0.0.1:8002',
+        target: 'http://127.0.0.1:8010',
         changeOrigin: true,
       },
       '/agent-api': {
-        target: 'http://127.0.0.1:8000',
+        target: 'http://127.0.0.1:8011',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/agent-api/, ''),
       },

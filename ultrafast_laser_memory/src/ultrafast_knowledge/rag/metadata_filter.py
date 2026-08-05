@@ -10,6 +10,14 @@ FILTER_FIELDS = {
     "laser_type", "evidence_level", "review_status", "section_type",
 }
 
+# Query filters keep their public, legacy-compatible names, while comparisons are
+# always made against the semantic extraction fields when those fields exist.
+CANONICAL_METADATA_FIELDS = {
+    "material": "primary_material",
+    "material_grade": "primary_material_grade",
+    "process_type": "primary_process",
+}
+
 # 这些字段在比较前先做 Canonical ID 解析（碳纤维复合板 == CFRP == carbon fiber reinforced polymer）
 CANONICAL_FILTER_KEYS = {"material", "process_type", "laser_type"}
 
@@ -36,16 +44,74 @@ def _canonical_for(key: str, value: Any) -> Any:
 def metadata_for_hit(hit: dict[str, Any]) -> dict[str, Any]:
     metadata = hit.get("metadata")
     if isinstance(metadata, dict):
-        return metadata
-    raw = hit.get("metadata_json")
-    if isinstance(raw, str):
-        try:
-            value = json.loads(raw)
-            if isinstance(value, dict):
-                return value
-        except json.JSONDecodeError:
-            pass
-    return {}
+        value = dict(metadata)
+    else:
+        value = {}
+        raw = hit.get("metadata_json")
+        if isinstance(raw, str):
+            try:
+                decoded = json.loads(raw)
+                if isinstance(decoded, dict):
+                    value = decoded
+            except json.JSONDecodeError:
+                pass
+    return _project_canonical_metadata(value, hit)
+
+
+def _decode_structured(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    stripped = value.strip()
+    if not stripped or stripped[0] not in "[{":
+        return value
+    try:
+        return json.loads(stripped)
+    except json.JSONDecodeError:
+        return value
+
+
+def _canonical_metadata_value(
+    metadata: dict[str, Any],
+    hit: dict[str, Any],
+    canonical_key: str,
+) -> tuple[bool, Any]:
+    if canonical_key in metadata and metadata[canonical_key] is not None:
+        return True, _decode_structured(metadata[canonical_key])
+    if canonical_key in hit and hit[canonical_key] is not None:
+        return True, _decode_structured(hit[canonical_key])
+    return False, None
+
+
+def _first_text(value: Any) -> str:
+    if isinstance(value, list):
+        return str(value[0]) if value else ""
+    if isinstance(value, dict):
+        return str(next(iter(value.values()))) if value else ""
+    return str(value) if value not in (None, "") else ""
+
+
+def _project_canonical_metadata(
+    metadata: dict[str, Any],
+    hit: dict[str, Any],
+) -> dict[str, Any]:
+    """Expose legacy keys as projections without letting them override V2 metadata."""
+    projected = dict(metadata)
+    for legacy_key, canonical_key in CANONICAL_METADATA_FIELDS.items():
+        present, value = _canonical_metadata_value(metadata, hit, canonical_key)
+        if not present:
+            continue
+        projected[canonical_key] = value
+        projected[legacy_key] = _first_text(value)
+    return projected
+
+
+def scope_value_for_hit(hit: dict[str, Any], key: str) -> Any:
+    """Return the authoritative value used by a public scope-filter key."""
+    metadata = metadata_for_hit(hit)
+    canonical_key = CANONICAL_METADATA_FIELDS.get(key)
+    if canonical_key and canonical_key in metadata:
+        return metadata[canonical_key]
+    return metadata.get(key, hit.get(key))
 
 
 def matches_filters(hit: dict[str, Any], filters: dict[str, Any] | None) -> bool:
@@ -66,9 +132,7 @@ def matches_filters(hit: dict[str, Any], filters: dict[str, Any] | None) -> bool
             if not year.isdigit() or int(year) > int(expected):
                 return False
         elif key in FILTER_FIELDS:
-            actual = metadata.get(key, hit.get(key))
-            if key == "material_grade" and not actual:
-                actual = metadata.get("material", hit.get("material"))
+            actual = scope_value_for_hit(hit, key)
             allowed = expected if isinstance(expected, list) else [expected]
             if not _value_matches(actual, allowed, key):
                 return False
@@ -76,7 +140,10 @@ def matches_filters(hit: dict[str, Any], filters: dict[str, Any] | None) -> bool
 
 
 def _value_matches(actual: Any, allowed: list[Any], key: str) -> bool:
-    actual_values = actual if isinstance(actual, list) else [actual]
+    if isinstance(actual, dict):
+        actual_values = list(actual.values())
+    else:
+        actual_values = actual if isinstance(actual, list) else [actual]
     for item in actual_values:
         for expected in allowed:
             if _canonical_for(key, item) == _canonical_for(key, expected):
@@ -97,7 +164,10 @@ def match_tier(actual: Any, expected: Any, key: str) -> str:
         return "no_filter"
     if actual in (None, "", []):
         return "unknown"
-    actual_values = actual if isinstance(actual, list) else [actual]
+    if isinstance(actual, dict):
+        actual_values = list(actual.values())
+    else:
+        actual_values = actual if isinstance(actual, list) else [actual]
     allowed = expected if isinstance(expected, list) else [expected]
     for item in actual_values:
         for candidate in allowed:
@@ -115,17 +185,30 @@ def tier_for_hit(hit: dict[str, Any], filters: dict[str, Any] | None) -> dict[st
         if expected in (None, "", []):
             continue
         if key in ("year_min", "year_max"):
-            actual = metadata.get(key) or hit.get(key)
-            if actual in (None, ""):
+            actual = metadata.get("year", hit.get("year"))
+            actual_year = _parse_year(actual)
+            expected_year = _parse_year(expected)
+            if actual_year is None or expected_year is None:
                 tiers[key] = "unknown"
             else:
-                tiers[key] = "known_match"
+                matched = actual_year >= expected_year if key == "year_min" else actual_year <= expected_year
+                tiers[key] = "known_match" if matched else "known_mismatch"
             continue
         if key not in THREE_WAY_KEYS:
             tiers[key] = "known_match" if _value_matches(metadata.get(key, hit.get(key)), expected if isinstance(expected, list) else [expected], key) else "known_mismatch"
             continue
-        tiers[key] = match_tier(metadata.get(key, hit.get(key)), expected, key)
+        tiers[key] = match_tier(scope_value_for_hit(hit, key), expected, key)
     return tiers
+
+
+def _parse_year(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        year = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return year if 0 < year < 10000 else None
 
 
 def matches_filters_three_way(hit: dict[str, Any], filters: dict[str, Any] | None) -> bool:

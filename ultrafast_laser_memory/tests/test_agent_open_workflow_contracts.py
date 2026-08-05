@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-from ultrafast_integrations.storage.process_recommendation_repository import (
-    ProcessRecommendationRepository,
-)
 from ultrafast_memory.agent_runtime.tool_registry import (
     FOREGROUND_SAFE_TOOL_NAMES,
     _persist_parameter_recommendation,
@@ -28,7 +25,7 @@ def test_explicit_empty_memory_source_selection_stays_empty(memory_root):
     assert result["literature_memory"] is None
 
 
-def test_parameter_candidate_is_versioned_without_becoming_formal_process(memory_root):
+def test_sidecar_rag_candidate_stays_observation_only(memory_root):
     result = _persist_parameter_recommendation(
         {
             "status": "success",
@@ -76,12 +73,13 @@ def test_parameter_candidate_is_versioned_without_becoming_formal_process(memory
         {"session_id": "session-1"},
     )
 
-    assert result["persistence_status"] == "persisted"
-    stored = ProcessRecommendationRepository().get(result["recommendation_id"])
-    assert stored["status"] == "ready_for_trial"
-    assert stored["stage"] == "trial_cut"
-    assert stored["recommendation_source"] == "reviewed_rag_prior"
-    assert stored["evidence_ids"] == ["chunk-1"]
+    assert result["persistence_status"] == "observation_only"
+    assert "recommendation_id" not in result
+    assert (
+        result["process_parameters"]["laser_power_W"]
+        ["allowed_for_formal_process"]
+        is False
+    )
 
 
 def test_agent_selected_rag_strategy_does_not_force_bo(

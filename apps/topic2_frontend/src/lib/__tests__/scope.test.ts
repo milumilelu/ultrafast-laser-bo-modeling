@@ -22,13 +22,17 @@ describe('task context to scope', () => {
   })
 
   it('maps efficiency-first to depth maximization scope using dataset equipment', () => {
-    const scope = taskContextToScope(completeContext())
-    expect(scope).toEqual({
+    const context = completeContext()
+    const scope = taskContextToScope(context)
+    expect(scope).toMatchObject({
+      task_context_id: context.taskContextId,
+      task_context_version: context.version,
       material: 'SiC',
       laser_type: 'fs',
       equipment_id: 'EQ-REAL',
       geometry_type: 'rectangular_groove',
       target: 'depth_um',
+      device_properties: { equipment_profile_id: 'eq-profile-1' },
     })
   })
 

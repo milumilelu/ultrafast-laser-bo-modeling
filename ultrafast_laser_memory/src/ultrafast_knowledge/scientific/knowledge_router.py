@@ -16,9 +16,11 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from ultrafast_e2p.application.prior_artifact import (
+    REPOSITORY_VERIFIED,
     GovernedPriorArtifact,
     compute_prior_content_hash,
 )
@@ -95,7 +97,12 @@ class E2PKnowledgeRouter:
     knowledge_rejected（reason: pending_review），绝不直接消费 LLM 输出。
     """
 
-    def __init__(self, *, feature_version: str = "feature-spec-v1", approval_checker=None):
+    def __init__(
+        self,
+        *,
+        feature_version: str = "feature-spec-v1",
+        approval_checker: Callable[[str], bool] | None = None,
+    ):
         self.feature_version = feature_version
         self.approval_checker = approval_checker
 
@@ -114,7 +121,15 @@ class E2PKnowledgeRouter:
         constraint_specs: list[ConstraintSpec] = []
         properties: dict[str, tuple[float, str]] = {}
         for candidate in candidates:
-            if self.approval_checker is not None and not self.approval_checker(candidate.candidate_id):
+            if self.approval_checker is None:
+                knowledge_rejected.append(candidate.candidate_id)
+                reasons.append("approval_checker_unavailable: E2P compilation fails closed")
+                continue
+            try:
+                approved = bool(self.approval_checker(candidate.candidate_id))
+            except Exception:  # noqa: BLE001 - any approval backend failure closes gate
+                approved = False
+            if not approved:
                 knowledge_rejected.append(candidate.candidate_id)
                 reasons.append("pending_review: knowledge not approved for E2P compilation")
                 continue
@@ -312,6 +327,7 @@ class E2PKnowledgeRouter:
             compiler_version=PRIOR_SPEC_VERSION,
             scope=task_scope,
             content_hash=content_hash,
+            verification=REPOSITORY_VERIFIED,
         )
 
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-EXTRACTION_VERSION = "metadata-extractor-v1"
+EXTRACTION_VERSION = "metadata-extractor-v2"
 
 
 class MaterialRole(StrEnum):
@@ -35,8 +35,14 @@ class ProcessRole(StrEnum):
     UNKNOWN = "unknown"
 
 
+class ExtractionStatus(StrEnum):
+    EXTRACTED_WITH_LLM = "extracted_with_llm"
+    RULE_ONLY_ABSTAINED = "rule_only_abstained"
+    FAILED = "failed"
+
+
 MATERIAL_ROLES = frozenset(MaterialRole)
 PROCESS_ROLES = frozenset(ProcessRole)
 
 EXTRACTION_METHODS = frozenset({"rule", "llm", "llm_rule_fallback"})
-EXTRACTION_STATUSES = frozenset({"extracted_with_llm", "rule_only_abstained", "failed"})
+EXTRACTION_STATUSES = frozenset(status.value for status in ExtractionStatus)

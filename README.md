@@ -5,10 +5,10 @@
 The independent offline backend is available at `apps.topic2_backend` and uses the shared cores under `packages/`. It does not import Agent, RAG, or LLM code.
 
 ```bash
-python -m uvicorn apps.topic2_backend.main:app --host 127.0.0.1 --port 8002
+python -m uvicorn apps.topic2_backend.main:app --host 127.0.0.1 --port 8010
 ```
 
-Swagger is served at `http://127.0.0.1:8002/docs`. Third-party instructions and the frozen software-only fixture disclosure are in `deploy/topic2_test/README_TEST.md`.
+Swagger is served at `http://127.0.0.1:8010/docs`. Third-party instructions and the frozen software-only fixture disclosure are in `deploy/topic2_test/README_TEST.md`.
 
 This repository builds a reproducible code framework for ultrafast-laser process parameter modeling and recommendation.
 
@@ -154,7 +154,7 @@ Web 工作台位于 `apps/topic2_frontend/`（React + TypeScript + Vite），对
 cd apps/topic2_frontend
 npm install
 npm run dev        # 开发模式（5173，代理 8002/8000）
-npm run build      # 生产构建，产物由 Backend 托管于 http://127.0.0.1:8002/
+npm run build      # 生产构建，产物由 Backend 托管于 http://127.0.0.1:8010/
 npm test           # 单元 + 组件测试
 ```
 

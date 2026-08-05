@@ -22,7 +22,13 @@ def topic2_http(tmp_path_factory: pytest.TempPathFactory):
         random_seed=42,
         cv_folds=3,
     )
-    with TestClient(create_app(settings)) as client:
+    app = create_app(settings)
+    # Acceptance tests model an available governance repository. Production
+    # without this verifier remains fail-closed for knowledge-backed BO.
+    app.state.topic2_service.approval_verifier = lambda review_id: review_id.startswith(
+        "REV-"
+    )
+    with TestClient(app) as client:
         yield client
 
 

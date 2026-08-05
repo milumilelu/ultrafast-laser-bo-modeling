@@ -16,9 +16,12 @@
   ],
   "model_count": 4,
   "n_samples": 558,
+  "observation_count": 0,
   "ps_record_count": 8,
   "recommendation_count": 12,
-  "schema_version": "topic2-db-v1",
+  "schema_version": "topic2-db-v3",
   "synthetic_material_count": 7,
-  "verified_material_count": 5
+  "task_context_count": 0,
+  "verified_material_count": 5,
+  "workflow_count": 0
 }

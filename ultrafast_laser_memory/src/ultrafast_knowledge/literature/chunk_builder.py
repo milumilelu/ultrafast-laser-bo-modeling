@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from typing import Any
 
@@ -133,11 +134,13 @@ def _chunk_metadata(paper: dict[str, Any], section: LiteratureSectionData) -> di
     keys = [
         "paper_id", "source_id", "title", "authors", "year", "doi", "scenario_id",
         "material", "material_grade", "component_type", "process_type", "laser_type",
-        "primary_material", "primary_material_grade", "primary_process",
         "material_roles", "process_roles",
         "evidence_level", "review_status", "usable_for", "not_usable_for",
     ]
     metadata = {key: paper.get(key) for key in keys}
+    _apply_canonical_projection(metadata, paper, "primary_material", "material")
+    _apply_canonical_projection(metadata, paper, "primary_material_grade", "material_grade")
+    _apply_canonical_projection(metadata, paper, "primary_process", "process_type")
     metadata.update(
         {
             "artifact_id": section.artifact_id,
@@ -148,3 +151,26 @@ def _chunk_metadata(paper: dict[str, Any], section: LiteratureSectionData) -> di
         }
     )
     return metadata
+
+
+def _apply_canonical_projection(
+    metadata: dict[str, Any],
+    paper: dict[str, Any],
+    canonical_key: str,
+    legacy_key: str,
+) -> None:
+    if canonical_key not in paper or paper[canonical_key] is None:
+        return
+    value = paper[canonical_key]
+    if isinstance(value, str) and value.strip().startswith(("[", "{")):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            pass
+    metadata[canonical_key] = value
+    if isinstance(value, list):
+        metadata[legacy_key] = str(value[0]) if value else ""
+    elif isinstance(value, dict):
+        metadata[legacy_key] = str(next(iter(value.values()))) if value else ""
+    else:
+        metadata[legacy_key] = value or ""
