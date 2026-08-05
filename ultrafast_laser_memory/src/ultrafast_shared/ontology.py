@@ -23,6 +23,7 @@ CANONICAL_MATERIALS = (
     "Epoxy",
     "FusedSilica",
     "Glass",
+    "GlassCeramic",
     "NickelSuperalloy",
     "Sapphire",
     "SiC",
@@ -128,6 +129,15 @@ MATERIAL_ALIASES: dict[str, tuple[str, ...]] = {
         "超薄玻璃",
         "硼硅酸盐玻璃",
         "化学强化玻璃",
+    ),
+    "GlassCeramic": (
+        "glass ceramic",
+        "glass-ceramic",
+        "glassceramic",
+        "microcrystalline glass",
+        "las glass-ceramic",
+        "微晶玻璃",
+        "微晶玻璃陶瓷",
     ),
     "NickelSuperalloy": (
         "nickel based superalloy",

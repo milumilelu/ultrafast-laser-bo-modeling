@@ -65,6 +65,13 @@ def test_material_candidates_multi_material_tbc() -> None:
     assert {"NickelSuperalloy", "TBC"} <= canonical_ids
 
 
+def test_glass_ceramic_canonical_detection() -> None:
+    sections = [_section("s1", "abstract", "微晶玻璃飞秒激光加工研究进展")]
+    canonical_ids = {m.canonical_material_id for m in detect_material_candidates(sections)}
+    assert "GlassCeramic" in canonical_ids
+    assert "Glass" not in canonical_ids
+
+
 def test_candidate_dedup_keeps_distinct_occurrences_on_same_page() -> None:
     sections = [
         _section("s1", "abstract", "Diamond was cut. Diamond was then polished.", page=3),

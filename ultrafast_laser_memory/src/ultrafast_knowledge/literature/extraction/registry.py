@@ -24,6 +24,7 @@ MATERIAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Diamond", _compiled(r"\bdiamond\b|金刚石")),
     ("Epoxy", _compiled(r"\bepoxy\b|环氧树脂|环氧胶|环氧")),
     ("FusedSilica", _compiled(r"fused silica|fused quartz|quartz glass|silicon dioxide|\bsilica\b|熔融石英|石英玻璃|二氧化硅")),
+    ("GlassCeramic", _compiled(r"glass[- ]?ceramic|microcrystalline glass|微晶玻璃")),
     ("Glass", _compiled(r"boro[- ]?aluminosilicate glass|borosilicate glass|soda[- ]?lime glass|cover glass|chemically strengthened glass|glass wafer|glass substrate|ultra[- ]?thin glass|\bglass\b|玻璃基板|玻璃晶圆|玻璃盖板|超薄玻璃|硼硅酸盐玻璃|\b玻璃\b")),
     ("NickelSuperalloy", _compiled(r"nickel[- ]?based superalloy|nickel superalloy|nickel[- ]?base superalloy|\bInconel\b|\bCMSX\b|\bGH\d{4}\b|镍基高温合金|镍基合金|高温合金")),
     ("Sapphire", _compiled(r"\bsapphire\b|蓝宝石|\bAl2O3\b|\balumina\b|氧化铝")),
