@@ -15,10 +15,14 @@ evaluate_extraction.py 计算指标
 
 ## 当前状态（2026-08-05）
 
-- gold 已有 **51 篇**（三轮：10 seed + 18 round2 + 23 round3，AI 逐篇语义裁决并附 notes/证据页）
-- rule-only 基线（无 LLM）：laser_regime_accuracy=0.90（round2）/0.75（round3）、
-  evidence_page_accuracy=0.54/0.39；primary 全 abstain（无 LLM 禁止猜，符合设计）
-- 抽取流水线：`prepare_annotations.py --per-scenario N`（语料→文本→规则草稿→工作单）
+- gold 已有 **203 篇**（全语料抽取完成：10 seed + 18 round2 + 23 round3 + 全量 132 篇），
+  其中综述 20 篇、材料 abstain 44 篇（无 canonical/非加工论文）
+- 构成：Glass 46、NickelSuperalloy 31、Diamond 24、CFRP 24、TBC 21、FusedSilica/SiC 9…
+  体制：fs 75、ps 14、uv 3、ns 2、unknown 109（多体制/未标注/非激光）
+- rule-only 基线（无 LLM）：laser_regime 0.75~0.90、evidence_page 0.39~0.54；
+  primary 全 abstain（无 LLM 禁止猜，符合设计）
+- 抽取流水线：`prepare_annotations.py --per-scenario N`（语料→文本→规则草稿→工作单）；
+  文件名特殊字符/扫描件自动记录（ASCII 副本法可补提）
 
 ## 标注 schema（每行一篇论文）
 

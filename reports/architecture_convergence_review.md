@@ -70,3 +70,16 @@ Agent 服务是知识、对话与解释 sidecar。它不再拥有正式 BO、推
 - 困难案例：fs+ps 双体制（laser→unknown）、ms 体制（枚举外）、X 射线脉宽误报（08/09 arxiv）、摘要引用参数非本文（IN792）、ECSS 标准文档、SiOx/微晶玻璃/聚氨酯无 canonical→abstain
 - rule-only 基线（51 篇实测）：laser_regime 0.75~0.90、evidence_page 0.39~0.54；primary 全 abstain → LLM 角色层为下一步必要输入
 - 备注：Cu 基板微结构论文因 Windows 文件名编码无法解析（PyMuPDF no such file），已记录待手动重命名后补充
+
+## 2026-08-05 深夜：全语料标注完成（gold 203 篇）
+
+- 全量抽取 161 篇（139 成功 + 22 失败：15 特殊字符名已用 ASCII 副本法补提关键篇、6 扫描件、1 其他）；
+  最终去重后 gold 达 203 篇（10 seed + 18 + 23 + 152 全量批次 1-13）
+- 构成：综述 20、材料 abstain 44；材料 Glass 46/NickelSuperalloy 31/Diamond 24/CFRP 24/TBC 21；
+  体制 fs 75/ps 14/uv 3/ns 2/unknown 109（多体制或非激光）
+- 覆盖困难案例：ms/CO2/CO 激光（枚举外→unknown）、双体制（fs+ps）、X 射线脉冲/荧光峰/粗糙度
+  误报波长（08/09/11/29 arxiv、SiC CRL 186nm 等）、牌号（IN792/CMSX4/René N5/DD6/DZ125/
+  Inconel 718/AA7075/T300/Q345B/AF32/BF33/LAS）、无 canonical abstain（hBN/Ge/SiOx/碲酸盐/
+  微晶玻璃已新增 GlassCeramic）、非激光论文 30+（NDE/土木/气动/力学/计量/模拟/标准文档）
+- 建议后续：新增 Germanium / HexagonalBoronNitride canonical；welding 工艺 id；Cu 论文原文件
+  保留 ASCII 副本供溯源
