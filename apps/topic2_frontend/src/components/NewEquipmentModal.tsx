@@ -18,6 +18,9 @@ interface FormState {
   rated_max_power_W: string
   actual_max_power_W: string
   spot_diameter_um: string
+  spot_definition: string
+  thermal_diffusivity_m2_s: string
+  ablation_threshold_J_cm2: string
   scan_speed_min_mm_s: string
   scan_speed_max_mm_s: string
   set_active: boolean
@@ -36,6 +39,9 @@ const INITIAL: FormState = {
   rated_max_power_W: '',
   actual_max_power_W: '',
   spot_diameter_um: '',
+  spot_definition: '',
+  thermal_diffusivity_m2_s: '',
+  ablation_threshold_J_cm2: '',
   scan_speed_min_mm_s: '',
   scan_speed_max_mm_s: '',
   set_active: true,
@@ -79,9 +85,19 @@ export function NewEquipmentModal({
     setLaser('rated_max_power_W', form.rated_max_power_W)
     setLaser('actual_max_power_W', form.actual_max_power_W)
 
-    const optical_setup: Record<string, number> = {}
+    const optical_setup: Record<string, number | string> = {}
     const spot = toNumber(form.spot_diameter_um)
     if (spot !== null) optical_setup.spot_diameter_um = spot
+    if (form.spot_definition.trim()) {
+      optical_setup.spot_definition = form.spot_definition.trim()
+    }
+
+    // 物理特征构建输入（材料/光学属性，随设备档案管理）
+    const process_capability: Record<string, number> = {}
+    const diffusivity = toNumber(form.thermal_diffusivity_m2_s)
+    const threshold = toNumber(form.ablation_threshold_J_cm2)
+    if (diffusivity !== null) process_capability.thermal_diffusivity_m2_s = diffusivity
+    if (threshold !== null) process_capability.ablation_threshold_J_cm2 = threshold
 
     const motion_system: Record<string, number> = {}
     const speedMin = toNumber(form.scan_speed_min_mm_s)
@@ -101,7 +117,7 @@ export function NewEquipmentModal({
         laser_source,
         optical_setup,
         motion_system,
-        process_capability: {},
+        process_capability,
         set_active: form.set_active,
       })
       onCreated(result.equipment_profile_id)
@@ -144,6 +160,22 @@ export function NewEquipmentModal({
           <div className="field">
             <label>光斑直径 spot_diameter_um</label>
             <input type="number" value={form.spot_diameter_um} onChange={(e) => set('spot_diameter_um', e.target.value)} placeholder="5" />
+          </div>
+          <div className="field">
+            <label>光斑定义 spot_definition（必须与直径成对）</label>
+            <select value={form.spot_definition} onChange={(e) => set('spot_definition', e.target.value)}>
+              <option value="">— 选择定义 —</option>
+              <option value="1/e2">1/e²</option>
+              <option value="fwhm">FWHM</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>热扩散系数 thermal_diffusivity_m2_s</label>
+            <input type="number" step="1e-7" value={form.thermal_diffusivity_m2_s} onChange={(e) => set('thermal_diffusivity_m2_s', e.target.value)} placeholder="如 0.000001" />
+          </div>
+          <div className="field">
+            <label>烧蚀阈值 ablation_threshold_J/cm2</label>
+            <input type="number" step="0.01" value={form.ablation_threshold_J_cm2} onChange={(e) => set('ablation_threshold_J_cm2', e.target.value)} placeholder="如 0.82" />
           </div>
           <div className="field">
             <label>最小脉宽 pulse_width_min_fs</label>

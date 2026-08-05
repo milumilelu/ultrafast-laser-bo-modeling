@@ -54,10 +54,44 @@ export function IdentificationPage() {
   const [v2Result, setV2Result] = useState<V2Result | null>(null)
   const [v2Loading, setV2Loading] = useState(false)
   const [v2Error, setV2Error] = useState<string | null>(null)
+  // 设备档案光学/材料属性（新建设备时配置，任务页选择档案后自动读取）
+  const [profileProperties, setProfileProperties] = useState<Record<string, unknown> | null>(null)
 
-  const deviceProperties = context.deviceProperties
-  const spotComplete =
-    Boolean(deviceProperties.spotRadiusUm) && Boolean(deviceProperties.spotDefinition)
+  useEffect(() => {
+    if (!context.equipmentId) {
+      setProfileProperties(null)
+      return
+    }
+    let cancelled = false
+    agentApi
+      .getEquipmentProfile(context.equipmentId)
+      .then((profile) => {
+        if (cancelled) return
+        const optical = (profile.optical_setup ?? {}) as Record<string, unknown>
+        const capability_ = (profile.process_capability ?? {}) as Record<string, unknown>
+        setProfileProperties({
+          spot_diameter_um: optical.spot_diameter_um ?? null,
+          spot_definition: optical.spot_definition ?? null,
+          thermal_diffusivity_m2_s: capability_.thermal_diffusivity_m2_s ?? null,
+          ablation_threshold_J_cm2: capability_.ablation_threshold_J_cm2 ?? null,
+        })
+      })
+      .catch(() => {
+        if (!cancelled) setProfileProperties(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [context.equipmentId])
+
+  const profileSpotDiameter = profileProperties?.spot_diameter_um
+  const profileSpotDefinition = profileProperties?.spot_definition
+  const profileSpotReady =
+    typeof profileSpotDiameter === 'number' &&
+    typeof profileSpotDefinition === 'string' &&
+    profileSpotDefinition === '1/e2'
+  const profileDiffusivity = profileProperties?.thermal_diffusivity_m2_s
+  const profileThreshold = profileProperties?.ablation_threshold_J_cm2
 
   useEffect(() => {
     const top = v2Result?.controllable_ranking?.[0]?.feature ?? ''
@@ -85,26 +119,34 @@ export function IdentificationPage() {
     }
     const rows = experiments.map((row) => ({ ...row }) as unknown as Record<string, unknown>)
     const devicePropertiesPayload: Record<string, { value: number; unit: string }> = {}
-    // 任务页手动设置优先；缺失项从共享科学知识（阈值/材料属性候选）自动推导
-    if (spotComplete) {
-      devicePropertiesPayload.spot_radius_um = {
-        value: Number(deviceProperties.spotRadiusUm),
-        unit: 'um',
+    // 设备档案（新建设备时配置）优先；缺失项从共享科学知识（阈值/材料属性候选）自动推导
+    const spotDiameter = profileProperties?.spot_diameter_um
+    const spotDefinition = profileProperties?.spot_definition
+    if (typeof spotDiameter === 'number' && typeof spotDefinition === 'string' && spotDefinition) {
+      // 档案存储为直径；物理特征输入为 1/e² 半径。定义一致时 radius = diameter / 2。
+      // spot_definition 非 1/e2 时保守不推导（防止半径/直径混淆）。
+      if (spotDefinition === '1/e2') {
+        devicePropertiesPayload.spot_radius_um = {
+          value: spotDiameter / 2,
+          unit: 'um',
+        }
       }
     }
-    if (deviceProperties.thermalDiffusivityM2S.trim()) {
+    const diffusivity = profileProperties?.thermal_diffusivity_m2_s
+    if (typeof diffusivity === 'number' && Number.isFinite(diffusivity)) {
       devicePropertiesPayload.thermal_diffusivity_m2_s = {
-        value: Number(deviceProperties.thermalDiffusivityM2S),
+        value: diffusivity,
         unit: 'm2/s',
       }
     }
-    if (deviceProperties.ablationThresholdJcm2.trim()) {
+    const threshold = profileProperties?.ablation_threshold_J_cm2
+    if (typeof threshold === 'number' && Number.isFinite(threshold)) {
       devicePropertiesPayload.ablation_threshold_J_m2 = {
-        value: Number(deviceProperties.ablationThresholdJcm2),
+        value: threshold,
         unit: 'J/cm2',
       }
     }
-    // 知识包自动推导（仅填补缺失）
+    // 知识包自动推导（仅填补档案缺失）
     const knowledgeCandidates = (
       (scientificPack?.knowledge?.candidates as unknown[] | undefined) ?? []
     ) as { type?: string; property?: string | null; value?: number | null; unit?: string | null }[]
@@ -145,7 +187,7 @@ export function IdentificationPage() {
         setV2Error(error instanceof Error ? error.message : '参数辨识 V2 失败'),
       )
       .finally(() => setV2Loading(false))
-  }, [context, experiments, mode, deviceProperties, spotComplete, scientificPack])
+  }, [context, experiments, mode, profileProperties, scientificPack])
 
   const featureBuild = v2Result?.feature_build
 
@@ -186,20 +228,21 @@ export function IdentificationPage() {
 
         {mode !== 'raw' && (
           <div style={{ marginBottom: 12, fontSize: 13 }}>
-            <StatusBadge tone={spotComplete ? 'ok' : 'warn'}>
-              设备光学属性：spot_radius={deviceProperties.spotRadiusUm || '—'} um
-              （{deviceProperties.spotDefinition || '未定义'}）
+            <StatusBadge tone={profileSpotReady ? 'ok' : 'warn'}>
+              设备档案光斑：{typeof profileSpotDiameter === 'number' ? `${profileSpotDiameter} um` : '—'}
+              （{profileSpotDefinition ? String(profileSpotDefinition) : '未定义'}）
             </StatusBadge>{' '}
-            <StatusBadge tone={deviceProperties.thermalDiffusivityM2S ? 'ok' : 'warn'}>
-              热扩散系数：{deviceProperties.thermalDiffusivityM2S || '—'}
+            <StatusBadge tone={typeof profileDiffusivity === 'number' ? 'ok' : 'warn'}>
+              热扩散系数：{typeof profileDiffusivity === 'number' ? String(profileDiffusivity) : '—'}
             </StatusBadge>{' '}
-            <StatusBadge tone={deviceProperties.ablationThresholdJcm2 ? 'ok' : 'warn'}>
-              烧蚀阈值：{deviceProperties.ablationThresholdJcm2 || '—'} J/cm²
+            <StatusBadge tone={typeof profileThreshold === 'number' ? 'ok' : 'warn'}>
+              烧蚀阈值：{typeof profileThreshold === 'number' ? String(profileThreshold) : '—'} J/cm²
             </StatusBadge>
-            {!spotComplete && (
+            {!profileSpotReady && (
               <div className="muted" style={{ marginTop: 4 }}>
-                spot_radius_um 与 spot_definition 未在工艺任务页成对设置 —— 涉及光斑的物理特征
-                （peak_fluence / normalized_fluence / pulse_overlap 等）将不可用。
+                设备档案未配置 1/e² 光斑定义（spot_definition）——涉及光斑的物理特征
+                （peak_fluence / normalized_fluence / pulse_overlap 等）将不可用；
+                请在设备管理中编辑设备档案。
               </div>
             )}
           </div>

@@ -294,11 +294,27 @@ class ScientificKnowledgeService:
                 todo.append(source)
         done = len(analyses)
 
-        def on_source_done(current: int, _total: int, source_id: str) -> None:
+        def on_source_done(current: int, _total: int, analysis: SourceScientificAnalysis) -> None:
             nonlocal done
             done = from_cache + current
             if emit is not None:
-                emit("mapping", {"current": done, "total": total, "source_id": source_id})
+                emit(
+                    "mapping",
+                    {
+                        "current": done,
+                        "total": total,
+                        "source_id": analysis.source_id,
+                        "paper_id": analysis.paper_id,
+                        "title": analysis.title,
+                        "items": analysis.item_count(),
+                        "types": sorted(
+                            {item.type.value for item in analysis.all_items()}
+                        ),
+                        "gaps": len(analysis.knowledge_gaps),
+                        "status": analysis.status.value,
+                        "cached": False,
+                    },
+                )
 
         if todo:
             fresh = self.mapper.map_corpus(pack, todo, on_source_done=on_source_done)
@@ -309,7 +325,22 @@ class ScientificKnowledgeService:
             analyses.extend(fresh)
         else:
             if emit is not None:
-                emit("mapping", {"current": total, "total": total, "from_cache": from_cache})
+                for cached in analyses:
+                    emit(
+                        "mapping",
+                        {
+                            "current": done,
+                            "total": total,
+                            "source_id": cached.source_id,
+                            "paper_id": cached.paper_id,
+                            "title": cached.title,
+                            "items": cached.item_count(),
+                            "types": sorted({item.type.value for item in cached.all_items()}),
+                            "gaps": len(cached.knowledge_gaps),
+                            "status": cached.status.value,
+                            "cached": True,
+                        },
+                    )
         return analyses, {
             "sources": len(sources),
             "completed": sum(a.status.value == "completed" for a in analyses),

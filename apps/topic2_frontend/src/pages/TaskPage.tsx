@@ -35,7 +35,36 @@ export function TaskPage() {
   const [saved, setSaved] = useState(false)
   const [capability, setCapability] = useState<ScopeCapability | null>(null)
   const [capabilityLoading, setCapabilityLoading] = useState(false)
+  const [profileOptical, setProfileOptical] = useState<Record<string, unknown> | null>(null)
   const { scientificPack, setScientificPack, setAnalysisJob } = useScienceStore()
+
+  // 设备档案的光学/材料属性（新建设备时配置）：读取展示，供辨识页自动使用
+  useEffect(() => {
+    if (!context.equipmentId) {
+      setProfileOptical(null)
+      return
+    }
+    let cancelled = false
+    agentApi
+      .getEquipmentProfile(context.equipmentId)
+      .then((profile) => {
+        if (cancelled) return
+        const optical = (profile.optical_setup ?? {}) as Record<string, unknown>
+        const capability_ = (profile.process_capability ?? {}) as Record<string, unknown>
+        setProfileOptical({
+          spot_diameter_um: optical.spot_diameter_um ?? null,
+          spot_definition: optical.spot_definition ?? null,
+          thermal_diffusivity_m2_s: capability_.thermal_diffusivity_m2_s ?? null,
+          ablation_threshold_J_cm2: capability_.ablation_threshold_J_cm2 ?? null,
+        })
+      })
+      .catch(() => {
+        if (!cancelled) setProfileOptical(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [context.equipmentId])
 
   /** 任务级科学检索与精读（RAG → LLM → E2P）：结果供辨识/建模/优化共享 */
   const runScientificAnalysis = useCallback(() => {
@@ -230,89 +259,24 @@ export function TaskPage() {
           </div>
         )}
 
-        <div className="card-title" style={{ marginTop: 16 }}>设备光学/材料属性（物理特征构建输入）</div>
-        <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label>
-            spot_radius_um（光斑半径）
-            <input
-              type="number"
-              step="0.1"
-              value={context.deviceProperties.spotRadiusUm}
-              placeholder="如 10"
-              onChange={(event) =>
-                update({
-                  deviceProperties: {
-                    ...context.deviceProperties,
-                    spotRadiusUm: event.target.value,
-                  },
-                })
-              }
-              style={{ marginLeft: 8 }}
-            />
-          </label>
-          <label>
-            spot_definition（必须与半径成对）
-            <select
-              value={context.deviceProperties.spotDefinition}
-              onChange={(event) =>
-                update({
-                  deviceProperties: {
-                    ...context.deviceProperties,
-                    spotDefinition: event.target.value,
-                  },
-                })
-              }
-              style={{ marginLeft: 8 }}
-            >
-              <option value="">— 选择定义 —</option>
-              <option value="1/e2">1/e²</option>
-              <option value="fwhm">FWHM</option>
-            </select>
-          </label>
-          <label>
-            thermal_diffusivity_m2_s
-            <input
-              type="number"
-              step="1e-7"
-              value={context.deviceProperties.thermalDiffusivityM2S}
-              placeholder="如 0.000001"
-              onChange={(event) =>
-                update({
-                  deviceProperties: {
-                    ...context.deviceProperties,
-                    thermalDiffusivityM2S: event.target.value,
-                  },
-                })
-              }
-              style={{ marginLeft: 8 }}
-            />
-          </label>
-          <label>
-            ablation_threshold_J/cm2
-            <input
-              type="number"
-              step="0.01"
-              value={context.deviceProperties.ablationThresholdJcm2}
-              placeholder="如 0.82"
-              onChange={(event) =>
-                update({
-                  deviceProperties: {
-                    ...context.deviceProperties,
-                    ablationThresholdJcm2: event.target.value,
-                  },
-                })
-              }
-              style={{ marginLeft: 8 }}
-            />
-          </label>
-        </div>
-        {context.deviceProperties.spotRadiusUm &&
-          !context.deviceProperties.spotDefinition && (
-            <div className="warn-banner" style={{ margin: 0, marginTop: 8 }}>
-              spot_radius_um 与 spot_definition 必须成对提供（禁止将未知定义的 spot
-              diameter 直接用于高斯峰值通量计算）。
-            </div>
-          )}
+        {context.equipmentId && profileOptical && (
+          <div className="card-sub" style={{ marginBottom: 0, marginTop: 12 }}>
+            设备档案光学/材料属性（新建设备时配置，供物理特征构建）：
+            <span className="badge neutral" style={{ marginLeft: 8 }}>
+              光斑 {String(profileOptical.spot_diameter_um ?? '—')} um（{String(profileOptical.spot_definition ?? '未定义')}）
+            </span>
+            <span className="badge neutral">
+              热扩散系数 {String(profileOptical.thermal_diffusivity_m2_s ?? '—')} m²/s
+            </span>
+            <span className="badge neutral">
+              烧蚀阈值 {String(profileOptical.ablation_threshold_J_cm2 ?? '—')} J/cm²
+            </span>          </div>
+        )}
+        {context.equipmentId && !profileOptical && (
+          <div className="card-sub" style={{ marginBottom: 0, marginTop: 12 }}>
+            设备档案未配置光学/材料属性——物理特征将不可用。请在「设备管理」中编辑该设备档案（光斑直径/定义、热扩散系数、烧蚀阈值）。
+          </div>
+        )}
       </div>
 
       <div className="card">
@@ -409,9 +373,9 @@ export function TaskPage() {
           className="btn"
           onClick={runScientificAnalysis}
           disabled={!context.materialId || !context.laserType}
-          title="任务级科学检索与精读（RAG→LLM→E2P）：结果由参数辨识/工艺建模/工艺优化共享，进度在右侧 Agent 面板实时显示"
+          title="任务级工艺任务分析（RAG→LLM→E2P）：结果由参数辨识/工艺建模/工艺优化共享，进度在右侧 Agent 面板实时显示"
         >
-          科学检索与精读（RAG→LLM→E2P）
+          工艺任务分析（RAG→LLM→E2P）
         </button>
         <StatusBadge tone="neutral">修改必须由人工确认后生效</StatusBadge>
       </div>

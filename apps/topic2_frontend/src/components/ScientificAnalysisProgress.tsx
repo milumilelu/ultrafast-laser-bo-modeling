@@ -87,7 +87,13 @@ export function ScientificAnalysisProgress() {
   if (!analysisJob) return null
 
   const stageLabel = STAGE_LABELS[analysisJob.stage] ?? analysisJob.stage
-  const progress = analysisJob.progress as { current?: number; total?: number; detail?: string }
+  const progress = analysisJob.progress as {
+    current?: number
+    total?: number
+    detail?: string
+    source_list?: { paper_id: string | null; title: string; sections: number }[]
+  }
+  const sourceList = progress.source_list ?? []
   const current = progress.current ?? 0
   const total = progress.total ?? 0
   const percent =
@@ -139,6 +145,54 @@ export function ScientificAnalysisProgress() {
       {progress.detail && (
         <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>
           {String(progress.detail)}
+        </div>
+      )}
+
+      {/* RAG 检索结果：语料列表 */}
+      {analysisJob.stage === 'retrieving' && sourceList.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <div className="card-sub">检索到 {sourceList.length} 篇语料：</div>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12 }}>
+            {sourceList.map((source, index) => (
+              <li key={`src-${index}`}>
+                <code>{(source.paper_id ?? '?').slice(-8)}</code>{' '}
+                {(source.title || '(无标题)').slice(0, 60)}
+                <span className="muted"> · {source.sections} 段</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* 每篇 Source 的分析结果摘要 */}
+      {analysisJob.detail.some((entry) => entry.stage === 'mapping' && entry.title) && (
+        <div style={{ marginTop: 8 }}>
+          <div className="card-sub">已精读分析：</div>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12 }}>
+            {analysisJob.detail
+              .filter((entry) => entry.stage === 'mapping' && entry.title)
+              .slice(-8)
+              .map((entry, index) => (
+                <li key={`map-${index}`}>
+                  <b>{(entry.title as string).slice(0, 50)}</b>{' '}
+                  <span className={entry.status === 'failed' ? 'error-text' : ''}>
+                    {entry.status === 'failed'
+                      ? '分析失败'
+                      : `提取 ${entry.items} 条${entry.cached ? '（缓存）' : ''}`}
+                  </span>
+                  {Array.isArray(entry.types) && (entry.types as string[]).length > 0 && (
+                    <span className="muted">
+                      {' '}
+                      [{(entry.types as string[]).slice(0, 4).join(', ')}
+                      {(entry.types as string[]).length > 4 ? '…' : ''}]
+                    </span>
+                  )}
+                  {typeof entry.gaps === 'number' && entry.gaps > 0 && (
+                    <span className="muted"> · 缺口 {entry.gaps}</span>
+                  )}
+                </li>
+              ))}
+          </ul>
         </div>
       )}
 

@@ -136,7 +136,21 @@ class ScientificAnalysisJobService:
                 task_context_id=str(task_scope.get("task_context_id") or "web-task"),
                 intents=None,
             )
-            emit("retrieving", {"sources": corpus.source_count(), "raw_hits": corpus.retrieval_trace.raw_hit_count})
+            emit(
+                "retrieving",
+                {
+                    "sources": corpus.source_count(),
+                    "raw_hits": corpus.retrieval_trace.raw_hit_count,
+                    "source_list": [
+                        {
+                            "paper_id": source.paper_id,
+                            "title": (source.title or "")[:120],
+                            "sections": len(source.sections),
+                        }
+                        for source in corpus.sources[:10]
+                    ],
+                },
+            )
             set_stage("mapping", {"current": 0, "total": corpus.source_count()})
 
             # Stage 2-6: Map → Validate → Coverage → Reduce → Critic
