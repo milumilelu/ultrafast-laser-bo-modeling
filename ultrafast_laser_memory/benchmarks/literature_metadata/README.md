@@ -13,6 +13,13 @@ Extractor V2 预测（同 schema 的 JSONL）
 evaluate_extraction.py 计算指标
 ```
 
+## 当前状态（2026-08-05）
+
+- gold 已有 **51 篇**（三轮：10 seed + 18 round2 + 23 round3，AI 逐篇语义裁决并附 notes/证据页）
+- rule-only 基线（无 LLM）：laser_regime_accuracy=0.90（round2）/0.75（round3）、
+  evidence_page_accuracy=0.54/0.39；primary 全 abstain（无 LLM 禁止猜，符合设计）
+- 抽取流水线：`prepare_annotations.py --per-scenario N`（语料→文本→规则草稿→工作单）
+
 ## 标注 schema（每行一篇论文）
 
 | 字段 | 类型 | 说明 |

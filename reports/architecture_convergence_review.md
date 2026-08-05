@@ -62,3 +62,11 @@ Agent 服务是知识、对话与解释 sidecar。它不再拥有正式 BO、推
 2. 未执行真实全量 metadata backfill。当前只完成 dry-run；在无真实 LLM 配置时强行回填只会产生大批正确 abstain，不能证明语义质量。
 3. Topic2 优化目前只接受能返回校准不确定性的持久化 GPR；非 GPR 模型会明确拒绝，不做伪造 uncertainty 的降级。
 4. 未在本机用真实 PaddleOCR 模型跑扫描 PDF；已覆盖 provider 可用与依赖缺失的两条自动化路径。
+
+## 2026-08-05 晚：人工标注集扩至 51 篇（用户指令恢复实施第 5 点）
+
+- 三轮标注：10 seed（首轮）+ 18（round2）+ 23（round3）= 51 篇，AI 逐篇语义裁决并附 notes/证据页，schema 校验 0 错误
+- 覆盖：玻璃/Bessel 系列 6、金刚石 CRL/石墨电极/X 射线相变 6、TBC 镍基气膜孔 5、TGV 3、胶接/增材/回收/碰撞等非激光 9、综述 5、标准文档 1、微晶玻璃 1
+- 困难案例：fs+ps 双体制（laser→unknown）、ms 体制（枚举外）、X 射线脉宽误报（08/09 arxiv）、摘要引用参数非本文（IN792）、ECSS 标准文档、SiOx/微晶玻璃/聚氨酯无 canonical→abstain
+- rule-only 基线（51 篇实测）：laser_regime 0.75~0.90、evidence_page 0.39~0.54；primary 全 abstain → LLM 角色层为下一步必要输入
+- 备注：Cu 基板微结构论文因 Windows 文件名编码无法解析（PyMuPDF no such file），已记录待手动重命名后补充
