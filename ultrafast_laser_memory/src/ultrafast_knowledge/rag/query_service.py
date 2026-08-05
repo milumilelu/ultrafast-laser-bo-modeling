@@ -16,7 +16,7 @@ from ultrafast_knowledge.rag.hybrid_retriever import HybridRetriever
 from ultrafast_knowledge.rag.index_service import get_index_by_name
 from ultrafast_knowledge.rag.lexical_index import SQLiteLexicalIndex
 from ultrafast_knowledge.rag.metadata_filter import (
-    apply_metadata_filters,
+    apply_metadata_filters_three_way,
     evidence_waterfall,
 )
 from ultrafast_knowledge.rag.reranker import rerank_hits
@@ -186,7 +186,7 @@ def _lexical_fallback(
     started: float,
 ) -> dict[str, Any]:
     lexical_limit = int(retrieval.get("lexical_top_k", 20))
-    lexical = apply_metadata_filters(
+    lexical, _ = apply_metadata_filters_three_way(
         SQLiteLexicalIndex().search(
             normalize_query(req.query),
             lexical_limit * 5 if req.filters else lexical_limit,

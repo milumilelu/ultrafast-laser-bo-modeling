@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from ultrafast_knowledge.rag.metadata_filter import matches_filters
+from ultrafast_knowledge.rag.metadata_filter import matches_filters_three_way
 from ultrafast_memory.core.config import get_database_path
 from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.core.time_utils import utc_now_iso
@@ -100,7 +100,7 @@ class SQLiteVectorStore(BaseVectorStore):
         hits = []
         for index in np.argsort(scores)[::-1]:
             item = dict(rows[int(index)])
-            if not matches_filters(item, filters):
+            if not matches_filters_three_way(item, filters):
                 continue
             item["score"] = float(scores[int(index)])
             hits.append(item)

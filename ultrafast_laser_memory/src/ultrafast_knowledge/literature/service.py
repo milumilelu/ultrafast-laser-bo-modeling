@@ -8,6 +8,11 @@ from typing import Any
 from ultrafast_knowledge.literature.canonicalizer import normalize_doi, normalize_title
 from ultrafast_knowledge.literature.chunk_builder import build_chunks
 from ultrafast_knowledge.literature.deduplicator import canonical_paper_id, find_canonical_paper
+from ultrafast_knowledge.literature.extraction.extractor import (
+    build_extraction_llm_client,
+    extract_paper_metadata,
+)
+from ultrafast_knowledge.literature.extraction.schemas import PaperMetadata
 from ultrafast_knowledge.literature.inventory import discover_inventory, inventory_summary
 from ultrafast_knowledge.literature.quality import build_quality_report
 from ultrafast_knowledge.literature.raw_pdf_loader import parse_pdf
@@ -64,6 +69,12 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
         "section_count": 0,
         "chunk_count": 0,
         "candidate_count": 0,
+        "metadata_enrichment": {
+            "llm_available": False,
+            "papers_enriched": 0,
+            "with_llm": 0,
+            "rule_only_abstained": 0,
+        },
         "errors": [],
     }
     _insert_job(result, now)
@@ -120,6 +131,10 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
         cfg = load_config()
         archive_dir = resolve_path(cfg.get("literature", {}).get("archive_dir", "data/literature_archive"))
         chunk_cfg = cfg.get("rag", {}).get("chunking", {})
+        llm_client = build_extraction_llm_client()
+        result["metadata_enrichment"]["llm_available"] = llm_client is not None
+        if llm_client is None:
+            result["errors"].append("metadata enrichment: LLM 不可用 → 语义角色 abstain（允许 unknown，禁止猜）")
         pdf_records = [record for record in records if record.asset_type == "raw_pdf"]
         seen_sha: set[str] = set()
         for record in pdf_records:
@@ -204,6 +219,21 @@ def ingest_literature(root: str, mode: str = "auto", force: bool = False) -> dic
                             values,
                         )
                         result["section_count"] += max(cursor.rowcount, 0)
+                    paper_metadata = extract_paper_metadata(
+                        paper["paper_id"],
+                        sections,
+                        page_count=parsed.page_count,
+                        llm_client=llm_client,
+                        paper_title=paper.get("canonical_title") or "",
+                    )
+                    _persist_extraction(conn, paper, paper_metadata)
+                    result["metadata_enrichment"]["papers_enriched"] += 1
+                    result["metadata_enrichment"][paper_metadata.extraction_status] += 1
+                    paper["primary_material"] = json.dumps(paper_metadata.primary_material, ensure_ascii=False)
+                    paper["primary_material_grade"] = json.dumps(paper_metadata.primary_material_grade, ensure_ascii=False)
+                    paper["primary_process"] = paper_metadata.primary_process
+                    paper["material_roles"] = json.dumps(paper_metadata.mention_roles(), ensure_ascii=False)
+                    paper["process_roles"] = json.dumps(paper_metadata.process_roles(), ensure_ascii=False)
                     chunks = build_chunks(
                         _paper_for_chunk(paper),
                         sections,
@@ -264,6 +294,13 @@ def get_paper(paper_id: str) -> dict[str, Any]:
             raise ValueError(f"paper not found: {paper_id}")
         result = dict(row)
         result["sources"] = [dict(item) for item in conn.execute("SELECT * FROM literature_paper_source WHERE paper_id = ?", (paper_id,)).fetchall()]
+        result["mentions"] = [
+            dict(item)
+            for item in conn.execute(
+                "SELECT * FROM literature_mention WHERE paper_id = ? ORDER BY kind, page, canonical_id",
+                (paper_id,),
+            ).fetchall()
+        ]
         return result
 
 
@@ -391,6 +428,54 @@ def _upsert_paper(conn, metadata: dict[str, Any], artifact_id: str | None, sourc
             (stable_id("paper_source", paper["paper_id"], artifact_id), paper["paper_id"], artifact_id, source_role, "", int(paper.get("canonical_artifact_id") == artifact_id), now),
         )
     return paper, created, paper.get("review_status") == "needs_review"
+
+
+def _persist_extraction(conn, paper: dict[str, Any], metadata: PaperMetadata) -> None:
+    """抽取结果落库：literature_paper 补列 + literature_mention 表（幂等重写）。"""
+    row = metadata.as_dict()
+    conn.execute(
+        """
+        UPDATE literature_paper
+        SET primary_material=?, primary_material_grade=?, primary_process=?,
+            metadata_extraction_status=?, metadata_extractor_version=?, updated_at=?
+        WHERE paper_id=?
+        """,
+        (
+            json.dumps(row["primary_material"], ensure_ascii=False),
+            json.dumps(row["primary_material_grade"], ensure_ascii=False),
+            row["primary_process"],
+            row["extraction_status"],
+            row["extractor_version"],
+            utc_now_iso(),
+            paper["paper_id"],
+        ),
+    )
+    conn.execute("DELETE FROM literature_mention WHERE paper_id = ?", (paper["paper_id"],))
+    for kind, mentions in (("material", row["material_mentions"]), ("process", row["process_mentions"])):
+        for mention in mentions:
+            canonical_id = mention.get("canonical_material_id") or mention.get("canonical_process_id")
+            conn.execute(
+                """
+                INSERT INTO literature_mention
+                (mention_id,paper_id,kind,raw_text,canonical_id,role,page,section_id,section_type,evidence_span,extraction_method,confidence,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    stable_id("mention", paper["paper_id"], kind, canonical_id, mention.get("role"), mention.get("raw_text")),
+                    paper["paper_id"],
+                    kind,
+                    mention.get("raw_text"),
+                    canonical_id,
+                    mention.get("role"),
+                    mention.get("page"),
+                    mention.get("section_id"),
+                    mention.get("section_type"),
+                    json.dumps(mention.get("evidence_span")) if mention.get("evidence_span") else None,
+                    mention.get("extraction_method"),
+                    mention.get("confidence"),
+                    utc_now_iso(),
+                ),
+            )
 
 
 def _ingest_candidate(conn, candidate: dict[str, Any], paper_id: str | None) -> bool:

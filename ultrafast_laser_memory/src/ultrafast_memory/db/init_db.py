@@ -3,10 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from threading import RLock
 
-from ultrafast_memory.db.session import get_connection
 from ultrafast_memory.core.config import get_database_path
+from ultrafast_memory.db.session import get_connection
 from ultrafast_shared.db.migrations import apply_migrations
-
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS raw_artifact (
@@ -507,6 +506,25 @@ CREATE TABLE IF NOT EXISTS literature_paper_source (
     created_at TEXT,
     UNIQUE(paper_id, artifact_id)
 );
+CREATE TABLE IF NOT EXISTS literature_mention (
+    mention_id TEXT PRIMARY KEY,
+    paper_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    raw_text TEXT,
+    canonical_id TEXT,
+    role TEXT,
+    page INTEGER,
+    section_id TEXT,
+    section_type TEXT,
+    evidence_span TEXT,
+    extraction_method TEXT,
+    confidence REAL,
+    created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_literature_mention_paper
+ON literature_mention(paper_id);
+CREATE INDEX IF NOT EXISTS idx_literature_mention_canonical
+ON literature_mention(canonical_id, role);
 CREATE TABLE IF NOT EXISTS literature_section (
     section_id TEXT PRIMARY KEY,
     paper_id TEXT NOT NULL,
@@ -614,6 +632,13 @@ TABLE_COLUMNS = {
         "paper_id": "TEXT",
         "evidence_level": "TEXT",
         "extraction_method": "TEXT",
+    },
+    "literature_paper": {
+        "primary_material": "TEXT",
+        "primary_material_grade": "TEXT",
+        "primary_process": "TEXT",
+        "metadata_extraction_status": "TEXT",
+        "metadata_extractor_version": "TEXT",
     },
 }
 

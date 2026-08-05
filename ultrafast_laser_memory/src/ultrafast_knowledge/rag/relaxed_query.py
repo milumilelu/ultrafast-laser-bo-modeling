@@ -1,20 +1,21 @@
-"""Relaxed material retrieval（模糊检索，审阅：死规则导致 AlSiC 检索不到）。
+"""Relaxed material retrieval（三分协议，P0-A）。
 
-RAG 的 material 过滤不能是"死规则"：语料元数据标签不完整/不一致（如铝碳化硅
-论文被标为 diamond），精确 canonical 匹配会漏掉真实相关文献。
+RAG 的 material 过滤采用三分档位（metadata_filter.match_tier）：
+- known_match    → 保留（boost 依据）
+- unknown        → 保留（允许语义检索；metadata 无标签 ≠ 不相关）
+- known_mismatch → 过滤（强惩罚）
 
-策略（分级放宽，不降低治理）：
-1. 带 material 过滤检索；
-2. purpose_eligible 命中为 0 → 移除 material 过滤重查（语义查询文本仍含材料词）；
-3. 结果携带 material_filter_relaxed 标记，来源适用性由下游 E2P applicability
-   逐维判定（放宽检索 ≠ 放宽治理）。
+本模块在三分过滤之上做最后一级兜底：purpose_eligible 命中为 0 时，
+移除 material 过滤重查（语义查询文本仍含材料词），结果携带
+retrieval_metadata.three_way（档位统计）与 relaxed 标记。
+放宽检索 ≠ 放宽治理：来源适用性仍由下游 E2P applicability 逐维判定。
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from ultrafast_knowledge.rag.metadata_filter import enforce_purpose
+from ultrafast_knowledge.rag.metadata_filter import enforce_purpose, tier_for_hit
 from ultrafast_knowledge.rag.query_service import query_rag
 
 
@@ -26,34 +27,48 @@ def _purpose_eligible_count(pack: dict[str, Any], purpose: str) -> int:
     )
 
 
+def _three_way_stats(hits: list[dict[str, Any]], filters: dict[str, Any]) -> dict[str, int]:
+    counts = {"known_match": 0, "unknown": 0, "known_mismatch": 0, "no_filter": 0}
+    for hit in hits:
+        tiers = tier_for_hit(hit, filters)
+        if not tiers:
+            counts["no_filter"] += 1
+            continue
+        if "known_mismatch" in tiers.values():
+            counts["known_mismatch"] += 1
+            continue
+        counts["known_match" if "unknown" not in tiers.values() else "unknown"] += 1
+    return counts
+
+
 def query_rag_relaxed(
     request: dict[str, Any],
     *,
     material_key: str = "material",
 ) -> dict[str, Any]:
-    """material 过滤分级放宽的检索入口。
-
-    严格过滤无 purpose_eligible 命中时自动放宽 material 过滤重查，
-    返回结果带 retrieval_metadata.relaxed = {material_filter_relaxed: bool}。
-    """
+    """material 三分过滤 + 最终放宽兜底的检索入口。"""
     purpose = request.get("purpose", "literature_background")
     filters = dict(request.get("filters") or {})
     material = filters.get(material_key)
     strict = query_rag({**request, "filters": filters})
+    tier_stats = _three_way_stats(strict.get("hits") or [], filters)
+    metadata = dict(strict.get("retrieval_metadata") or {})
+    metadata["three_way"] = tier_stats
     if material and _purpose_eligible_count(strict, purpose) == 0:
         relaxed_filters = {
             key: value for key, value in filters.items() if key != material_key
         }
         relaxed = query_rag({**request, "filters": relaxed_filters})
         metadata = dict(relaxed.get("retrieval_metadata") or {})
+        metadata["three_way"] = tier_stats
         metadata["relaxed"] = {
             "material_filter_relaxed": True,
             "strict_material": material,
-            "reason": "strict material filter returned no purpose-eligible hits",
+            "reason": "no purpose-eligible hits under three-way scope filter; material filter dropped",
+            "three_way_tiers": tier_stats,
         }
         relaxed["retrieval_metadata"] = metadata
         return relaxed
-    metadata = dict(strict.get("retrieval_metadata") or {})
-    metadata["relaxed"] = {"material_filter_relaxed": False}
+    metadata["relaxed"] = {"material_filter_relaxed": False, "three_way_tiers": tier_stats}
     strict["retrieval_metadata"] = metadata
     return strict

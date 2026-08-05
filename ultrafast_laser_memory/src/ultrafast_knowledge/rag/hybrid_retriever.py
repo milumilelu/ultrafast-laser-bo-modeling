@@ -6,7 +6,9 @@ from typing import Any
 
 from ultrafast_knowledge.rag.embedding import BaseEmbeddingProvider
 from ultrafast_knowledge.rag.lexical_index import SQLiteLexicalIndex
-from ultrafast_knowledge.rag.metadata_filter import apply_metadata_filters
+from ultrafast_knowledge.rag.metadata_filter import (
+    apply_metadata_filters_three_way,
+)
 from ultrafast_knowledge.rag.reranker import rerank_hits
 from ultrafast_knowledge.rag.vector_store import BaseVectorStore
 
@@ -48,10 +50,11 @@ class HybridRetriever:
         started = perf_counter()
         lexical_pool = lexical_top_k * 5 if filters else lexical_top_k
         stage = perf_counter()
-        lexical = apply_metadata_filters(self.lexical_index.search(query, lexical_pool), filters)[:lexical_top_k]
+        lexical, _ = apply_metadata_filters_three_way(self.lexical_index.search(query, lexical_pool), filters)
+        lexical = lexical[:lexical_top_k]
         lexical_ms = (perf_counter() - stage) * 1000
         stage = perf_counter()
-        vector = apply_metadata_filters(self.vector_store.query(self.embedding.embed_query(query), vector_top_k, filters), filters)
+        vector, _ = apply_metadata_filters_three_way(self.vector_store.query(self.embedding.embed_query(query), vector_top_k, filters), filters)
         vector_ms = (perf_counter() - stage) * 1000
         stage = perf_counter()
         fused = reciprocal_rank_fusion([lexical, vector], fusion_top_k)

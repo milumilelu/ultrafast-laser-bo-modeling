@@ -56,7 +56,7 @@ def _fake_query(payload, *args, **kwargs):
 
 def test_converter_builds_topic2_evidence(monkeypatch) -> None:
 
-    monkeypatch.setattr("ultrafast_knowledge.rag.evidence_converter.query_rag", _fake_query)
+    monkeypatch.setattr("ultrafast_knowledge.rag.relaxed_query.query_rag", _fake_query)
 
     result = rag_evidence_to_topic2(
         {
@@ -102,7 +102,7 @@ def test_converter_maps_pulse_width_fs_to_ps(monkeypatch) -> None:
             "retrieval_metadata": {},
         }
 
-    monkeypatch.setattr("ultrafast_knowledge.rag.evidence_converter.query_rag", fake)
+    monkeypatch.setattr("ultrafast_knowledge.rag.relaxed_query.query_rag", fake)
     result = rag_evidence_to_topic2(
         {"material": "SiC", "target": "depth_um"},
         top_k=4,
@@ -143,7 +143,7 @@ def test_converter_returns_empty_evidence_without_anchored_values(monkeypatch) -
             "retrieval_metadata": {},
         }
 
-    monkeypatch.setattr("ultrafast_knowledge.rag.evidence_converter.query_rag", fake)
+    monkeypatch.setattr("ultrafast_knowledge.rag.relaxed_query.query_rag", fake)
     result = rag_evidence_to_topic2({"material": "SiC", "target": "depth_um"})
     assert result["evidence"] == []
     assert result["reviewed_hits"] == 1

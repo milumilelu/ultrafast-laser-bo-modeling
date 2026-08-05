@@ -11,9 +11,9 @@
     "Ti6Al4V",
     "ZrO2"
   ],
-  "model_count": 3,
+  "model_count": 4,
   "ps_record_count": 8,
-  "recommendation_count": 11,
+  "recommendation_count": 12,
   "schema_version": "topic2-db-v1",
   "synthetic_material_count": 7,
   "verified_material_count": 5

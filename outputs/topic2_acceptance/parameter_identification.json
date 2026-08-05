@@ -7,7 +7,7 @@
     "scan_speed_mm_s"
   ],
   "claim_boundary": "Identification is limited to the observed candidate parameters and ranges in this dataset.",
-  "dataset_version": "topic2-fixture-v1",
+  "dataset_version": "ds-7ba1ae7a15f8",
   "methods": [
     "rsm_effect",
     "permutation_importance"
@@ -15,55 +15,55 @@
   "results": [
     {
       "effect_direction": "positive",
-      "importance": 0.33064121651473977,
+      "importance": 0.5013833512226594,
       "method_importance": {
-        "permutation_importance": 0.47182072133682573,
-        "rsm_effect": 0.18946171169265374
+        "permutation_importance": 0.5718600026214377,
+        "rsm_effect": 0.43090669982388113
       },
-      "parameter": "scan_speed_mm_s",
+      "parameter": "frequency_kHz",
       "rank": 1
     },
     {
-      "effect_direction": "positive",
-      "importance": 0.2694050500120312,
+      "effect_direction": "negative",
+      "importance": 0.2831947721191062,
       "method_importance": {
-        "permutation_importance": 0.34934838833140897,
-        "rsm_effect": 0.1894617116926534
+        "permutation_importance": 0.33637611402300593,
+        "rsm_effect": 0.2300134302152065
       },
-      "parameter": "hatch_spacing_um",
+      "parameter": "scan_speed_mm_s",
       "rank": 2
     },
     {
       "effect_direction": "positive",
-      "importance": 0.2448464753400938,
+      "importance": 0.10026043005971812,
       "method_importance": {
-        "permutation_importance": 0.0,
-        "rsm_effect": 0.4896929506801876
+        "permutation_importance": 0.06192677703764476,
+        "rsm_effect": 0.13859408308179147
       },
       "parameter": "passes",
       "rank": 3
     },
     {
-      "effect_direction": "positive",
-      "importance": 0.11863670642740486,
+      "effect_direction": "negative",
+      "importance": 0.061655422879709806,
       "method_importance": {
-        "permutation_importance": 0.17883089033176536,
-        "rsm_effect": 0.058442522523044355
+        "permutation_importance": 0.02557067175480997,
+        "rsm_effect": 0.09774017400460965
       },
-      "parameter": "frequency_kHz",
+      "parameter": "hatch_spacing_um",
       "rank": 4
     },
     {
-      "effect_direction": "positive",
-      "importance": 0.036470551705730485,
+      "effect_direction": "negative",
+      "importance": 0.05350602371880645,
       "method_importance": {
-        "permutation_importance": 0.0,
-        "rsm_effect": 0.07294110341146097
+        "permutation_importance": 0.004266434563101751,
+        "rsm_effect": 0.10274561287451116
       },
       "parameter": "pulse_width_ps",
       "rank": 5
     }
   ],
-  "run_id": "pi-33511ffbb36f4b92bb0f854e6e54a57a",
+  "run_id": "pi-e401f65dcb1a46a7b1d6ebcba1a7e733",
   "target": "depth_um"
 }

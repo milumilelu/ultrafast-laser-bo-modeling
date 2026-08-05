@@ -84,6 +84,86 @@ def _value_matches(actual: Any, allowed: list[Any], key: str) -> bool:
     return False
 
 
+# ---- 三分协议：known_match / unknown / known_mismatch（P0-A）----
+# known_match    → 保留并标记（下游 boost）
+# unknown        → 保留（允许语义检索），标记 metadata_match_tiers[key]=unknown
+# known_mismatch → 过滤（强惩罚）
+THREE_WAY_KEYS = {"material", "process_type", "laser_type", "material_grade"}
+
+
+def match_tier(actual: Any, expected: Any, key: str) -> str:
+    """判定单个过滤字段的三分档位（key 必须是 THREE_WAY_KEYS）。"""
+    if expected in (None, "", []):
+        return "no_filter"
+    if actual in (None, "", []):
+        return "unknown"
+    actual_values = actual if isinstance(actual, list) else [actual]
+    allowed = expected if isinstance(expected, list) else [expected]
+    for item in actual_values:
+        for candidate in allowed:
+            if _canonical_for(key, item) == _canonical_for(key, candidate):
+                return "known_match"
+    return "known_mismatch"
+
+
+def tier_for_hit(hit: dict[str, Any], filters: dict[str, Any] | None) -> dict[str, str] | None:
+    if not filters:
+        return None
+    metadata = metadata_for_hit(hit)
+    tiers: dict[str, str] = {}
+    for key, expected in filters.items():
+        if expected in (None, "", []):
+            continue
+        if key in ("year_min", "year_max"):
+            actual = metadata.get(key) or hit.get(key)
+            if actual in (None, ""):
+                tiers[key] = "unknown"
+            else:
+                tiers[key] = "known_match"
+            continue
+        if key not in THREE_WAY_KEYS:
+            tiers[key] = "known_match" if _value_matches(metadata.get(key, hit.get(key)), expected if isinstance(expected, list) else [expected], key) else "known_mismatch"
+            continue
+        tiers[key] = match_tier(metadata.get(key, hit.get(key)), expected, key)
+    return tiers
+
+
+def matches_filters_three_way(hit: dict[str, Any], filters: dict[str, Any] | None) -> bool:
+    """三分语义：unknown 保留、mismatch 过滤；无过滤器恒真。"""
+    if not filters:
+        return hit.get("review_status") != "rejected"
+    if (hit.get("review_status") or metadata_for_hit(hit).get("review_status")) == "rejected":
+        return False
+    tiers = tier_for_hit(hit, filters)
+    if tiers is None:
+        return True
+    return "known_mismatch" not in tiers.values()
+
+
+def apply_metadata_filters_three_way(
+    hits: list[dict[str, Any]],
+    filters: dict[str, Any] | None,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """三分过滤：返回 (保留集, 档位计数)，并在命中上标注 metadata_match_tiers。"""
+    counts = {"known_match": 0, "unknown": 0, "known_mismatch": 0, "no_filter": 0}
+    kept: list[dict[str, Any]] = []
+    for hit in hits:
+        if (hit.get("review_status") or metadata_for_hit(hit).get("review_status")) == "rejected":
+            continue
+        tiers = tier_for_hit(hit, filters)
+        if not tiers:
+            counts["no_filter"] += 1
+            kept.append(hit)
+            continue
+        if "known_mismatch" in tiers.values():
+            counts["known_mismatch"] += 1
+            continue
+        hit["metadata_match_tiers"] = tiers
+        counts["known_match" if "unknown" not in tiers.values() else "unknown"] += 1
+        kept.append(hit)
+    return kept, counts
+
+
 def apply_metadata_filters(hits: list[dict[str, Any]], filters: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [hit for hit in hits if matches_filters(hit, filters)]
 
@@ -96,8 +176,9 @@ def evidence_waterfall(
     """检索漏斗：raw → scope_match → reviewed → purpose_eligible → prior_eligible。
 
     每一层被过滤掉的证据都能说明原因（scope 不匹配 / 未审核 / 权限不足）。
+    scope 层使用三分协议：known_mismatch 过滤、unknown 保留（P0-A）。
     """
-    scope_matched = apply_metadata_filters(raw_hits, filters)
+    scope_matched, three_way_counts = apply_metadata_filters_three_way(raw_hits, filters)
     reviewed = [
         hit
         for hit in scope_matched
@@ -117,6 +198,7 @@ def evidence_waterfall(
         "reviewed": len(reviewed),
         "purpose_eligible": len(purpose_eligible),
         "prior_eligible": len(prior_eligible),
+        "three_way": three_way_counts,
     }
 
 

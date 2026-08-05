@@ -133,6 +133,8 @@ def _chunk_metadata(paper: dict[str, Any], section: LiteratureSectionData) -> di
     keys = [
         "paper_id", "source_id", "title", "authors", "year", "doi", "scenario_id",
         "material", "material_grade", "component_type", "process_type", "laser_type",
+        "primary_material", "primary_material_grade", "primary_process",
+        "material_roles", "process_roles",
         "evidence_level", "review_status", "usable_for", "not_usable_for",
     ]
     metadata = {key: paper.get(key) for key in keys}

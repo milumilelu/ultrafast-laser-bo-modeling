@@ -1,0 +1,86 @@
+# Literature Metadata Enrichment Benchmark
+
+P0-A 第一阶段产物：**先建基准，再改模型**。目标是让文献进入 RAG 前，TaskScope 相关
+metadata（材料/牌号/工艺/激光类型/波长/脉宽/加工对象）基本可靠，且**允许 unknown，禁止猜**。
+
+## 数据流
+
+```text
+人工标注（gold/annotations.jsonl，目标 50~100 篇）
+        ↓
+Extractor V2 预测（同 schema 的 JSONL）
+        ↓
+evaluate_extraction.py 计算指标
+```
+
+## 标注 schema（每行一篇论文）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `paper_id` | str | 稳定标识（优先使用 `literature_paper.paper_id`；未入库时用文件名） |
+| `title` | str | 论文标题 |
+| `is_review` | bool | 是否综述 |
+| `primary_material` | list[str] | 本文**主实验材料** canonical id 集合；多材料论文可为多个；**无法判定 = 空数组** |
+| `material_grade` | dict[str,str] | canonical id → 牌号原文（如 "T300"）；无牌号 = 空对象 |
+| `primary_process` | str | 主工艺 canonical id；未知 = 空字符串 |
+| `laser_type` | str | `fs` / `ps` / `ns` / `uv` / 空（未知） |
+| `wavelength_nm` | float\|null | 主实验波长；未知 = null |
+| `pulse_width` | {value, unit, evidence} \| null | 脉宽值+单位+原文证据；未知 = null |
+| `geometry` | str | 加工对象/几何 canonical id；未知 = 空字符串 |
+| `material_mentions` | list | `{raw_text, canonical_material_id, role, page}` |
+| `process_mentions` | list | `{raw_text, canonical_process_id, role, page}` |
+| `evidence_page_primary_material` | int\|null | primary material 首次作为主工件出现的页码（作证据页指标用） |
+| `notes` | str | 标注备注（歧义/困难点） |
+
+### Mention role（材料）
+
+`primary_workpiece` / `substrate` / `coating` / `reinforcement` / `comparison_material`
+/ `tool_material` / `background_only`
+
+### Mention role（工艺）
+
+`primary_process` / `pretreatment` / `postprocess` / `comparison_process` / `background_only`
+
+### Canonical id（材料）
+
+`AlSiC` `CFRP` `Diamond` `FusedSilica` `SiC` `Ti6Al4V` `ZrO2` `NickelSuperalloy`
+`TBC` `Glass` `Silicon` `Copper` `Steel` `Aluminum` `Epoxy` `Sapphire`（见
+`ultrafast_shared/ontology.py` 的扩充别名表）
+
+### Canonical id（工艺/几何）
+
+工艺：`cutting` `scribing` `drilling` `milling` `ablation` `surface_texturing`
+`micromachining` `bonding` `laser_induced_etching` `wet_etching` `cleaning`
+`polishing` `non_laser_reference`（非激光对照工艺，如机械加工/超声）
+几何：`rectangular_groove` `circular_hole` `single_line` `surface_texture`
+`lens` `plate` `sheet` `wafer` `film` `custom`
+
+## 指标（evaluate_extraction.py 输出）
+
+| 指标 | 定义 |
+|---|---|
+| Material exact accuracy | 论文级 primary_material 集合精确一致（gold 非空样本） |
+| Material multi-label F1 | 论文×材料对 微平均 P/R/F1（gold 非空样本） |
+| Material grade accuracy | grade 字符串精确一致（gold 有牌号样本） |
+| Process accuracy | primary_process 精确一致（gold 非空样本） |
+| Laser regime accuracy | laser_type 精确一致（gold 非空样本） |
+| Abstention recall / precision | 系统在 gold=未知 时正确输出未知的比例 / 系统输出的未知中正确的比例（5 个核心字段 pooled） |
+| Evidence-page accuracy | gold 给了证据页的论文中，预测在正确页含正确 primary material mention 的比例 |
+| Unknown-presence rate | 全样本中"预测 unknown 且 gold 非空"造成的缺失率（越低越好） |
+
+## 困难案例要求（标注集必须包含）
+
+多材料论文（基体+涂层）、材料只在 Methods 出现、牌号只在表格出现、
+Introduction 出现大量其他材料、综述、扫描 PDF、别名（SiC/SiCp/Al-SiC）、
+工具材料与工件材料并存（金刚石刀具加工钢）、非激光对照工艺论文。
+
+## 用法
+
+```powershell
+# schema 校验 + 指标
+python benchmarks/literature_metadata/scripts/evaluate_extraction.py `
+  --gold benchmarks/literature_metadata/gold/annotations.jsonl `
+  --pred <predictions.jsonl>
+# 仅 schema 校验
+python benchmarks/literature_metadata/scripts/evaluate_extraction.py --schema-check <file.jsonl>
+```

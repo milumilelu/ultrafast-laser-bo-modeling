@@ -21,12 +21,12 @@
     "interpretability_preferred": false,
     "uncertainty_required": true
   },
-  "run_id": "policy-42e8ef808f284b3395ad721fd247772c",
+  "run_id": "policy-af02ed523688476eb5c877e26dc2cb33",
   "scope": {
-    "equipment_id": "eq_9f89ba257c0a8f9f",
+    "equipment_id": "EQ-REAL",
     "geometry_type": "rectangular_groove",
     "laser_type": "fs",
-    "material_id": "SiC",
-    "target_metric": "roughness_um"
+    "material_id": "CFRP",
+    "target_metric": "depth_um"
   }
 }
