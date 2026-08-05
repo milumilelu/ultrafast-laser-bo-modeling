@@ -18,6 +18,7 @@ import { usePageContextStore } from '../stores/pageContext'
 import { useTaskContextStore } from '../stores/taskContext'
 import { AgentProposalCard } from './AgentProposalCard'
 import { LlmConfigModal } from './LlmConfigModal'
+import { ScientificAnalysisProgress } from './ScientificAnalysisProgress'
 import { StatusBadge } from './StatusBadge'
 
 export type AgentQuickAction = { label: string; prompt: string }
@@ -252,6 +253,8 @@ export function AgentSidebar() {
               </button>
             </div>
           )}
+
+          <ScientificAnalysisProgress />
           {lastError && status === 'error' && (
             <div className="error-banner" style={{ margin: 8 }}>
               {lastError}

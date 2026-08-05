@@ -108,8 +108,12 @@ class SelectiveCritic:
         self,
         pack: ScientificKnowledgePack,
         corpus: EvidenceCorpusPack,
+        emit=None,
     ) -> dict[str, int]:
-        """对入选候选执行批判；issue 写回 extraction_notes。"""
+        """对入选候选执行批判；issue 写回 extraction_notes。
+
+        emit(stage, detail) 每审核一个候选回调一次进度。
+        """
         selected = self.select_candidates(pack)
         reviewed = 0
         issues_total = 0
@@ -142,4 +146,6 @@ class SelectiveCritic:
                     candidate.extraction_notes.append(
                         f"critic: {issue.get('severity', 'warning')}: {issue.get('message') or issue.get('code')}"
                     )
+            if emit is not None:
+                emit("criticizing", {"current": reviewed, "total": len(selected), "candidate_id": candidate.candidate_id})
         return {"criticized_candidates": reviewed, "issues_found": issues_total}

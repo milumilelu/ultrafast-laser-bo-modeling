@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import type { LaserType, MaterialItem } from '../api/types'
+import { agentApi } from '../api/agent'
 import { topic2Api } from '../api/topic2'
 import { ErrorBanner } from '../components/Banners'
 import { EquipmentManager } from '../components/EquipmentManager'
@@ -16,6 +17,7 @@ import {
   PROCESS_TASK_OPTIONS,
   processParamLabel,
 } from '../lib/canonical'
+import { useScienceStore } from '../stores/science'
 import { useTaskContextStore } from '../stores/taskContext'
 import type { ObjectiveMode, ProcessTaskType } from '../stores/taskContext'
 
@@ -33,6 +35,56 @@ export function TaskPage() {
   const [saved, setSaved] = useState(false)
   const [capability, setCapability] = useState<ScopeCapability | null>(null)
   const [capabilityLoading, setCapabilityLoading] = useState(false)
+  const { scientificPack, setScientificPack, setAnalysisJob } = useScienceStore()
+
+  /** 任务级科学检索与精读（RAG → LLM → E2P）：结果供辨识/建模/优化共享 */
+  const runScientificAnalysis = useCallback(() => {
+    if (!context.materialId || !context.laserType) {
+      setError('请先选择材料与激光类型')
+      return
+    }
+    setError(null)
+    setScientificPack(null, null, true)
+    agentApi
+      .createAnalysisJob({
+        task_scope: {
+          material: context.materialId,
+          laser_type: context.laserType,
+          geometry_type: context.processType ?? null,
+          equipment_id: context.datasetEquipmentId,
+          target: context.objective === 'quality_first' ? 'roughness_um' : 'depth_um',
+          task_context_id: context.taskContextId,
+        },
+        retrieval_intents: [
+          'parameter_effect',
+          'parameter_condition',
+          'material_property',
+          'threshold',
+          'formula',
+          'reported_optimum',
+        ],
+      })
+      .then((job) => {
+        setAnalysisJob(
+          {
+            jobId: job.analysis_run_id,
+            status: job.status,
+            stage: job.stage,
+            progress: {},
+            detail: [],
+            error: null,
+          },
+          true,
+        )
+      })
+      .catch((err) => {
+        const message = err instanceof Error ? err.message : '创建科学分析任务失败'
+        const hint = message.includes('503') || message.includes('llm_not_configured')
+          ? '（LLM 未配置：Agent 侧边栏 → 配置 → 保存 API Key 并测试连接后重试）'
+          : ''
+        setError(`${message}${hint}`)
+      })
+  }, [context, setScientificPack, setAnalysisJob])
 
   useEffect(() => {
     topic2Api
@@ -353,8 +405,37 @@ export function TaskPage() {
         <button className="btn primary" onClick={save}>
           保存任务（升级为 v{context.version + 1}）
         </button>
+        <button
+          className="btn"
+          onClick={runScientificAnalysis}
+          disabled={!context.materialId || !context.laserType}
+          title="任务级科学检索与精读（RAG→LLM→E2P）：结果由参数辨识/工艺建模/工艺优化共享，进度在右侧 Agent 面板实时显示"
+        >
+          科学检索与精读（RAG→LLM→E2P）
+        </button>
         <StatusBadge tone="neutral">修改必须由人工确认后生效</StatusBadge>
       </div>
+
+      {scientificPack && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <div className="card-title">共享科学知识（供辨识 / 建模 / 优化使用）</div>
+          <div className="row" style={{ margin: '8px 0', gap: 8, flexWrap: 'wrap' }}>
+            <StatusBadge tone="ok">LLM: {scientificPack.llmModel || '已配置'}</StatusBadge>
+            <StatusBadge tone="ok">
+              知识候选：{(scientificPack.knowledge?.candidates as unknown[] | undefined)?.length ?? 0}
+            </StatusBadge>
+            <StatusBadge tone="ok">
+              Known：{(scientificPack.knowledge?.known as unknown[] | undefined)?.length ?? 0}
+            </StatusBadge>
+            <StatusBadge tone="warn">
+              Unknown：{(scientificPack.knowledge?.unknown as unknown[] | undefined)?.length ?? 0}
+            </StatusBadge>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            分析结果已共享：辨识页自动使用其中提炼的阈值/材料属性；建模页与优化页共用此知识包。
+          </div>
+        </div>
+      )}
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="card-title">当前 Task Context</div>

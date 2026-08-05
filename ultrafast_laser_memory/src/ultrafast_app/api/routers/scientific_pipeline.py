@@ -29,6 +29,14 @@ class AnalyzeRequest(BaseModel):
     corpus_pack: EvidenceCorpusPack
 
 
+class AnalyzeJobRequest(BaseModel):
+    """异步科学分析 Job（RAG 检索 → Map → Reduce → Selective Critic，实时进度）。"""
+
+    task_scope: dict[str, Any]
+    retrieval_intents: list[str] | None = None
+    level: str = "E2P_STRICT"
+
+
 class ValidateRequest(BaseModel):
     knowledge_pack: dict[str, Any]
 
@@ -115,6 +123,32 @@ def validate_knowledge(request: ValidateRequest) -> dict[str, Any]:
     )
     result = validator.validate(pack)
     return result.model_dump(mode="json")
+
+
+@router.post("/scientific-analysis/jobs")
+def create_analysis_job(request: AnalyzeJobRequest) -> dict[str, Any]:
+    """异步科学分析 Job：立即返回 run_id；进度经 GET /jobs/{id} 轮询。"""
+    from ultrafast_app.services.scientific_jobs import get_job_service
+
+    service = get_job_service()
+    job = service.create_job(
+        request.task_scope,
+        request.retrieval_intents,
+        level=request.level,
+    )
+    return {"analysis_run_id": job.job_id, "status": job.status, "stage": job.stage}
+
+
+@router.get("/scientific-analysis/jobs/{job_id}")
+def get_analysis_job(job_id: str) -> dict[str, Any]:
+    from ultrafast_app.services.scientific_jobs import get_job_service
+
+    job = get_job_service().get_job(job_id)
+    if job is None:
+        raise HTTPException(
+            404, detail={"code": "analysis_job_not_found", "message": job_id}
+        )
+    return job.to_dict()
 
 
 @router.post("/scientific/identification-v2")

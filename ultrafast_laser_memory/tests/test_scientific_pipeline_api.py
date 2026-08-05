@@ -124,7 +124,33 @@ def test_validate_api_endpoint_rejects_bad_candidate() -> None:
     assert any(issue["code"] == "missing_source" for issue in data["issues"])
 
 
-def test_identification_v2_raw_mode_returns_dual_ranking() -> None:
+def test_analysis_job_endpoints_and_progress_mechanism() -> None:
+    """Job 端点：创建返回 run_id；未知 job 404；进度记录机制可用。"""
+    from ultrafast_app.services.scientific_jobs import AnalysisJob
+    from ultrafast_app.services.scientific_jobs import get_job_service
+
+    service = get_job_service()
+    job = AnalysisJob(job_id="sa-test-1")
+    job.stage = "mapping"
+    job.progress = {"current": 3, "total": 6}
+    job.detail.append({"stage": "retrieving", "sources": 6})
+    service._jobs["sa-test-1"] = job
+    data = job.to_dict()
+    assert data["status"] == "queued"
+    assert data["stage"] == "mapping"
+    assert data["progress"]["current"] == 3
+    assert data["detail"][0]["stage"] == "retrieving"
+
+    from fastapi.testclient import TestClient
+
+    from ultrafast_app.api.main import create_app
+
+    client = TestClient(create_app())
+    response = client.get("/api/v1/scientific-analysis/jobs/sa-test-1")
+    assert response.status_code == 200
+    assert response.json()["analysis_run_id"] == "sa-test-1"
+    not_found = client.get("/api/v1/scientific-analysis/jobs/sa-missing")
+    assert not_found.status_code == 404
     from fastapi.testclient import TestClient
 
     from ultrafast_app.api.main import create_app

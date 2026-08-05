@@ -126,6 +126,31 @@ export const agentApi = {
     })
   },
 
+  /** 异步科学分析 Job：RAG 检索 → Map → Reduce → Selective Critic，实时进度。 */
+  createAnalysisJob(payload: {
+    task_scope: Record<string, unknown>
+    retrieval_intents?: string[]
+    level?: string
+  }): Promise<{ analysis_run_id: string; status: string; stage: string }> {
+    return request(config.agentApiUrl, 'POST', '/api/v1/scientific-analysis/jobs', payload, {
+      timeoutMs: 30_000,
+    })
+  },
+
+  getAnalysisJob(jobId: string): Promise<{
+    analysis_run_id: string
+    status: string
+    stage: string
+    progress: Record<string, unknown>
+    detail: { stage: string; [key: string]: unknown }[]
+    result: Record<string, unknown> | null
+    error: string | null
+  }> {
+    return request(config.agentApiUrl, 'GET', `/api/v1/scientific-analysis/jobs/${jobId}`, {
+      timeoutMs: 30_000,
+    })
+  },
+
   /** 确定性验证：Schema/单位/来源/陷阱四重校验。 */
   validateKnowledge(payload: {
     knowledge_pack: Record<string, unknown>

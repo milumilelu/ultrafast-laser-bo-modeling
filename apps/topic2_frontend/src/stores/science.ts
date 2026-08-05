@@ -52,6 +52,16 @@ interface ScienceStore {
   scientificPack: ScientificPackState | null
   scientificLoading: boolean
   scientificError: string | null
+  /** 异步科学分析 Job 实时进度（任务页触发，Agent 侧边栏展示） */
+  analysisJob: {
+    jobId: string
+    status: string
+    stage: string
+    progress: Record<string, unknown>
+    detail: { stage: string; [key: string]: unknown }[]
+    error: string | null
+  } | null
+  analysisJobPolling: boolean
   experiments: ExperimentRow[]
   experimentsLoading: boolean
   experimentsError: string | null
@@ -75,6 +85,17 @@ interface ScienceStore {
     value: ScientificPackState | null,
     error?: string | null,
     loading?: boolean,
+  ) => void
+  setAnalysisJob: (
+    value: {
+      jobId: string
+      status: string
+      stage: string
+      progress: Record<string, unknown>
+      detail: { stage: string; [key: string]: unknown }[]
+      error: string | null
+    } | null,
+    polling?: boolean,
   ) => void
   setExperiments: (
     rows: ExperimentRow[],
@@ -106,6 +127,8 @@ const initialData = {
   scientificPack: null,
   scientificLoading: false,
   scientificError: null,
+  analysisJob: null,
+  analysisJobPolling: false,
   experiments: [] as ExperimentRow[],
   experimentsLoading: false,
   experimentsError: null,
@@ -131,6 +154,8 @@ export const useScienceStore = create<ScienceStore>()((set) => ({
     set({ ragEvidence, ragEvidenceMeta, ragEvidenceError, ragEvidenceLoading }),
   setScientificPack: (scientificPack, scientificError = null, scientificLoading = false) =>
     set({ scientificPack, scientificError, scientificLoading }),
+  setAnalysisJob: (analysisJob, analysisJobPolling = false) =>
+    set({ analysisJob, analysisJobPolling }),
   setExperiments: (experiments, experimentsError = null, experimentsLoading = false) => {
     const profile = computeDataProfile(experiments)
     return set({ experiments, experimentsError, experimentsLoading, dataProfile: profile })

@@ -47,6 +47,7 @@ export function IdentificationPage() {
   const context = useTaskContextStore((state) => state.context)
   const setQuickActions = usePageContextStore((state) => state.setQuickActions)
   const { dataProfile } = useScienceStore()
+  const scientificPack = useScienceStore((state) => state.scientificPack)
   const { gates, loading, experiments } = useScopeExperiments()
 
   const [mode, setMode] = useState<Mode>('raw')
@@ -84,6 +85,7 @@ export function IdentificationPage() {
     }
     const rows = experiments.map((row) => ({ ...row }) as unknown as Record<string, unknown>)
     const devicePropertiesPayload: Record<string, { value: number; unit: string }> = {}
+    // 任务页手动设置优先；缺失项从共享科学知识（阈值/材料属性候选）自动推导
     if (spotComplete) {
       devicePropertiesPayload.spot_radius_um = {
         value: Number(deviceProperties.spotRadiusUm),
@@ -102,6 +104,33 @@ export function IdentificationPage() {
         unit: 'J/cm2',
       }
     }
+    // 知识包自动推导（仅填补缺失）
+    const knowledgeCandidates = (
+      (scientificPack?.knowledge?.candidates as unknown[] | undefined) ?? []
+    ) as { type?: string; property?: string | null; value?: number | null; unit?: string | null }[]
+    for (const candidate of knowledgeCandidates) {
+      if (candidate.value == null || !candidate.unit) continue
+      if (
+        candidate.type === 'threshold' &&
+        candidate.property === 'ablation_threshold' &&
+        !devicePropertiesPayload.ablation_threshold_J_m2
+      ) {
+        devicePropertiesPayload.ablation_threshold_J_m2 = {
+          value: candidate.value,
+          unit: candidate.unit,
+        }
+      }
+      if (
+        candidate.type === 'material_property' &&
+        candidate.property === 'thermal_diffusivity' &&
+        !devicePropertiesPayload.thermal_diffusivity_m2_s
+      ) {
+        devicePropertiesPayload.thermal_diffusivity_m2_s = {
+          value: candidate.value,
+          unit: candidate.unit,
+        }
+      }
+    }
     setV2Loading(true)
     setV2Error(null)
     agentApi
@@ -116,7 +145,7 @@ export function IdentificationPage() {
         setV2Error(error instanceof Error ? error.message : '参数辨识 V2 失败'),
       )
       .finally(() => setV2Loading(false))
-  }, [context, experiments, mode, deviceProperties, spotComplete])
+  }, [context, experiments, mode, deviceProperties, spotComplete, scientificPack])
 
   const featureBuild = v2Result?.feature_build
 

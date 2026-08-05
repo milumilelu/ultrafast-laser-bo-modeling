@@ -94,10 +94,22 @@ class ScientificKnowledgeService:
         *,
         level: AnalysisLevel | None = None,
         sources: list[CorpusSource] | None = None,
+        progress_callback=None,
     ) -> dict[str, Any]:
-        """完整执行链；返回 KnowledgePack + 过程报告（coverage/mapping/critic）。"""
+        """完整执行链；返回 KnowledgePack + 过程报告（coverage/mapping/critic）。
+
+        progress_callback(stage: str, detail: dict) 在各阶段推进时回调，
+        供 Job/前端实时展示（retrieving 由调用方负责；本方法回调
+        mapping/validating/coverage/reducing/criticizing）。
+        """
         level = level or self.config.level
-        analyses, mapping_report = self._map_phase(pack, sources)
+
+        def emit(stage: str, detail: dict[str, Any] | None = None) -> None:
+            if progress_callback is not None:
+                progress_callback(stage, detail or {})
+
+        emit("mapping", {"current": 0, "total": 0})
+        analyses, mapping_report = self._map_phase(pack, sources, emit)
         report: dict[str, Any] = {"mapping": mapping_report, "level": level}
 
         if level == "FAST":
@@ -107,12 +119,14 @@ class ScientificKnowledgeService:
             }
 
         # 确定性验证：只让 validated 候选进入 Reduce（文档第五节）
+        emit("validating", {"current": 0, "total": len(analyses)})
         knowledge = self._pack_from_analyses(analyses, pack)
         validation = self.validator.validate(knowledge)
         report["validation"] = {
             "validated": len(validation.validated_candidates),
             "rejected": len(validation.rejected_candidates),
         }
+        emit("validating", {"current": 1, "total": 1, "validated": len(validation.validated_candidates), "rejected": len(validation.rejected_candidates)})
 
         # Coverage Check（文档第九节）：缺失 → Targeted RAG 提示 / Reserve 增补
         coverage = self.coverage.assess(analyses)
@@ -124,14 +138,16 @@ class ScientificKnowledgeService:
         ):
             reserve = self.coverage.reserve_sources(pack, self.config.primary_count)
             if reserve:
+                emit("mapping", {"current": 0, "total": len(reserve), "reserve": True})
                 reserve_analyses, _reserve_report = self._map_phase(
-                    pack, sources=reserve
+                    pack, sources=reserve, emit=emit
                 )
                 analyses = [*analyses, *reserve_analyses]
                 coverage = self.coverage.assess(analyses)
                 report["coverage"] = coverage.to_dict()
                 report["reserve_mapped"] = len(reserve_analyses)
         report["targeted_rag_queries"] = self.coverage.targeted_rag_queries(coverage)
+        emit("coverage", {"covered": coverage.coverage_ratio, "missing": len(coverage.missing)})
 
         if level == "STANDARD":
             return {
@@ -140,6 +156,23 @@ class ScientificKnowledgeService:
             }
 
         # REDUCE：只读结构化结果（文档第六节）
+        emit("reducing", {})
+        reduced = self.synthesizer.synthesize(analyses, pack.task_scope, pack.corpus_pack_id)
+        report["reduce"] = {
+            "candidates": len(reduced.candidates),
+            "known": len(reduced.known),
+            "unknown": len(reduced.unknown),
+            "conflicts": len(reduced.conflicts),
+        }
+        emit("reducing", {"candidates": len(reduced.candidates), "known": len(reduced.known)})
+
+        # SELECTIVE CRITIC：只审核高风险候选，按需取证（文档第七、八节）
+        selected = self.critic.select_candidates(reduced)
+        emit("criticizing", {"current": 0, "total": len(selected)})
+        critic_result = self.critic.criticize(reduced, pack, emit=emit)
+        report["critic"] = critic_result
+        emit("criticizing", {"current": len(selected), "total": len(selected)})
+        return {**reduced.model_dump(mode="json"), "pipeline_report": report}
         reduced = self.synthesizer.synthesize(analyses, pack.task_scope, pack.corpus_pack_id)
         report["reduce"] = {
             "candidates": len(reduced.candidates),
@@ -158,10 +191,15 @@ class ScientificKnowledgeService:
         self,
         pack: EvidenceCorpusPack,
         sources: list[CorpusSource] | None,
+        emit=None,
     ) -> tuple[list[SourceScientificAnalysis], dict[str, Any]]:
-        """MAP：Primary（或指定）Source 并发分析；命中缓存直接复用。"""
+        """MAP：Primary（或指定）Source 并发分析；命中缓存直接复用。
+
+        emit(stage, detail) 在每完成一个 Source 时回调进度。
+        """
         if sources is None:
             sources = self.coverage.select_primary(pack, self.config.primary_count)
+        total = len(sources)
         analyses: list[SourceScientificAnalysis] = []
         from_cache = 0
         todo: list[CorpusSource] = []
@@ -173,13 +211,24 @@ class ScientificKnowledgeService:
                 from_cache += 1
             else:
                 todo.append(source)
+        done = len(analyses)
+
+        def on_source_done(current: int, _total: int, source_id: str) -> None:
+            nonlocal done
+            done = from_cache + current
+            if emit is not None:
+                emit("mapping", {"current": done, "total": total, "source_id": source_id})
+
         if todo:
-            fresh = self.mapper.map_corpus(pack, todo)
+            fresh = self.mapper.map_corpus(pack, todo, on_source_done=on_source_done)
             if self.cache:
                 for source, analysis in zip(todo, fresh, strict=True):
                     if analysis.status.value == "completed":
                         self.cache.put(self._cache_key(source, pack.task_scope), analysis)
             analyses.extend(fresh)
+        else:
+            if emit is not None:
+                emit("mapping", {"current": total, "total": total, "from_cache": from_cache})
         return analyses, {
             "sources": len(sources),
             "completed": sum(a.status.value == "completed" for a in analyses),

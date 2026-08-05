@@ -3,7 +3,6 @@
 
 import { useCallback, useEffect } from 'react'
 
-import { agentApi } from '../api/agent'
 import { topic2Api } from '../api/topic2'
 import { ErrorBanner, EmptyState } from '../components/Banners'
 import { DataProfileCard } from '../components/DataProfileCard'
@@ -12,7 +11,6 @@ import { ModelComparisonTable } from '../components/ModelComparisonTable'
 import { ScientificEvidencePanel } from '../components/ScientificEvidencePanel'
 import { StatusBadge } from '../components/StatusBadge'
 import { taskContextToScope } from '../lib/scope'
-import { candidatesToEvidence } from '../lib/candidatesToEvidence'
 import { useScopeExperiments } from '../lib/scopeData'
 import { nextProposalId, useAgentStore } from '../stores/agent'
 import { usePageContextStore } from '../stores/pageContext'
@@ -48,8 +46,6 @@ export function ModelingPage() {
     setModelPolicy,
     setTraining,
     setEvidence,
-    setRagEvidence,
-    setScientificPack,
     setSelection,
   } = useScienceStore()
   const { gates, loading } = useScopeExperiments()
@@ -72,62 +68,6 @@ export function ModelingPage() {
   }, [context, ragEvidence, setEvidence])
 
   /** 科学检索→精读→验证（RAG→LLM→E2P 全链）；数值候选自动编译为证据篮 */
-  const runScientificAnalysis = useCallback(() => {
-    let scope
-    try {
-      scope = taskContextToScope(context)
-    } catch (error) {
-      setScientificPack(null, error instanceof Error ? error.message : '任务不完整')
-      return
-    }
-    setScientificPack(null, null, true)
-    agentApi
-      .buildCorpus({
-        task_scope: {
-          material: scope.material,
-          laser_type: scope.laser_type,
-          geometry_type: scope.geometry_type,
-          equipment_id: scope.equipment_id,
-          target: scope.target,
-        },
-        task_context_id: 'web-modeling',
-      })
-      .then((corpus) => agentApi.analyzeCorpus({ corpus_pack: corpus as Record<string, unknown> }))
-      .then((knowledge) =>
-        agentApi
-          .validateKnowledge({ knowledge_pack: knowledge as Record<string, unknown> })
-          .then((validation) => {
-            setScientificPack({
-              corpus: null,
-              knowledge: knowledge as Record<string, unknown>,
-              validation,
-              degraded: false,
-              llmModel: String((knowledge as Record<string, unknown>).llm_model ?? 'unknown'),
-            })
-            // 科学链数值候选 → 证据篮（编译/模型策略直接消费）
-            const converted = candidatesToEvidence(
-              knowledge as Record<string, unknown>,
-              scope,
-            )
-            if (converted.length > 0) {
-              setRagEvidence(converted, {
-                retrievedHits: converted.length,
-                reviewedHits: validation.validated_candidates.length,
-                evidenceStatus: 'scientific_analysis',
-              })
-            }
-          }),
-      )
-      .catch((error) => {
-        const message = error instanceof Error ? error.message : '科学分析失败'
-        const hint =
-          message.includes('503') || message.includes('llm_not_configured')
-            ? '（LLM 未配置：Agent 侧边栏 → 配置 → 保存 API Key 并测试连接后重试）'
-            : ''
-        setScientificPack(null, `${message}${hint}`)
-      })
-  }, [context, setScientificPack, setRagEvidence])
-
   const runPolicy = useCallback(() => {
     let scope
     try {
@@ -227,20 +167,6 @@ export function ModelingPage() {
       <ErrorBanner message={modelPolicyError ?? trainingError ?? evidenceError ?? ragEvidenceError} />
 
       <div className="row" style={{ marginBottom: 16 }}>
-        <button
-          className="btn"
-          onClick={runScientificAnalysis}
-          disabled={scientificLoading || loading || !gates?.modeling}
-          title="科学检索（多意图语料包）→ LLM 三 pass 精读 → 确定性验证（RAG→LLM→E2P 全链）；数值候选自动进入证据篮"
-        >
-          {scientificLoading ? (
-            <>
-              <span className="spinner" /> 科学分析中…
-            </>
-          ) : (
-            '科学检索与精读（RAG→LLM→E2P）'
-          )}
-        </button>
         <button className="btn" onClick={compileEvidence} disabled={evidenceLoading}>
           {evidenceLoading ? (
             <>

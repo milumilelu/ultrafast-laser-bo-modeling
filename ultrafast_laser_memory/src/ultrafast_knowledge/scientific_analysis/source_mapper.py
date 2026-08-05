@@ -161,15 +161,26 @@ class SourceMapper:
         self,
         pack: EvidenceCorpusPack,
         sources: list[CorpusSource] | None = None,
+        on_source_done=None,
     ) -> list[SourceScientificAnalysis]:
-        """并发 Map 全部（或指定）Source；单 Source 失败不阻断整体。"""
+        """并发 Map 全部（或指定）Source；单 Source 失败不阻断整体。
+
+        on_source_done(current: int, total: int, source_id: str) 在每完成一个
+        Source 时回调（进度事件，供 Job 展示）。
+        """
         sources = sources if sources is not None else pack.sources
+        total = len(sources)
         analyses: list[SourceScientificAnalysis] = []
+        completed_count = 0
         with ThreadPoolExecutor(max_workers=max(1, self.config.concurrency)) as executor:
             futures = {
                 executor.submit(self.map_source, source, pack.task_scope): source
                 for source in sources
             }
             for future in as_completed(futures):
-                analyses.append(future.result())
+                analysis = future.result()
+                analyses.append(analysis)
+                completed_count += 1
+                if on_source_done is not None:
+                    on_source_done(completed_count, total, analysis.source_id)
         return analyses
