@@ -7,6 +7,7 @@ import { topic2Api } from '../api/topic2'
 import type { RunRecord, RunSummary } from '../api/types'
 import { ErrorBanner, EmptyState } from '../components/Banners'
 import { RunTracePanel } from '../components/RunTracePanel'
+import { ScientificRunTraceSection } from '../components/ScientificRunTraceSection'
 import { formatTimestamp, runTypeLabel } from '../lib/format'
 import { usePageContextStore } from '../stores/pageContext'
 
@@ -95,6 +96,8 @@ export function RunsPage() {
       </div>
 
       <ErrorBanner message={error} />
+
+      <ScientificRunTraceSection />
 
       <div className="card">
         <div className="card-title">运行列表</div>

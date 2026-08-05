@@ -160,8 +160,8 @@ export function ModelingPage() {
     <div>
       <h1>工艺建模</h1>
       <p className="card-sub">
-        依据当前任务（{context.taskContextId}:v{context.version}）。先编译证据，再生成模型
-        策略，最后训练多种模型并交叉验证比较，系统按预测误差（RMSE/MAE）推荐最优模型。
+        依据当前 Task Context（{context.taskContextId}:v{context.version}）。模型策略由 E2P
+        Service 判定，模型性能由 Topic2 Backend 以 Group-CV 计算，系统推荐仅依据 RMSE/MAE。
       </p>
 
       <ErrorBanner message={modelPolicyError ?? trainingError ?? evidenceError ?? ragEvidenceError} />
@@ -173,7 +173,7 @@ export function ModelingPage() {
               <span className="spinner" /> 编译中…
             </>
           ) : (
-            '编译证据'
+            '编译 Evidence'
           )}
         </button>
         <button className="btn" onClick={runPolicy} disabled={modelPolicyLoading || loading || !gates?.modeling}>
@@ -182,42 +182,42 @@ export function ModelingPage() {
               <span className="spinner" /> 计算中…
             </>
           ) : (
-            '生成模型策略'
+            '获取 E2P Model Policy'
           )}
         </button>
         <button
           className="btn primary"
           onClick={runTraining}
           disabled={trainingLoading || loading || !gates?.modeling}
-          title={gates?.modeling ? undefined : '当前数据不足（建模需 ≥2 种参数组合）'}
+          title={gates?.modeling ? undefined : '当前 scope 数据不足（建模需 ≥2 独立设计）'}
         >
           {trainingLoading ? (
             <>
-              <span className="spinner" /> 训练中…
+              <span className="spinner" /> Backend 训练中…
             </>
           ) : (
             '训练并比较模型'
           )}
         </button>
         <StatusBadge tone={gates?.modeling ? 'ok' : 'warn'}>
-          当前数据：{dataProfile ? `${dataProfile.n_samples} 组实验 / ${dataProfile.n_unique_designs} 种参数组合` : '—'}
+          当前 scope 数据：{dataProfile ? `${dataProfile.n_samples} 样本 / ${dataProfile.n_unique_designs} 设计` : '—'}
         </StatusBadge>
         {ragEvidenceMeta && (
           <StatusBadge tone={ragEvidence.length > 0 ? 'ok' : 'warn'}>
-            证据：{ragEvidence.length} 条已编译（检索 {ragEvidenceMeta.retrievedHits} / 审核通过 {ragEvidenceMeta.reviewedHits}）
+            RAG 证据：{ragEvidence.length} 条已编译（检索 {ragEvidenceMeta.retrievedHits} / 审核通过 {ragEvidenceMeta.reviewedHits}）
           </StatusBadge>
         )}
       </div>
 
       <div className="card">
         <div className="card-title">
-          证据状态
+          E2P Evidence 状态
           {evidence && <span className="badge info">编译版本 {evidence.version}</span>}
         </div>
         {evidence ? (
           <EvidencePanel evidence={evidence} />
         ) : (
-          <EmptyState message="尚未编译证据。证据来自科学检索与文献精读，前端不虚构证据。" />
+          <EmptyState message="尚未编译 Evidence。证据由 RAG / Agent 检索提供，前端不虚构 Evidence。" />
         )}
       </div>
 
@@ -225,7 +225,7 @@ export function ModelingPage() {
 
       {dataProfile && (
         <div className="card">
-          <div className="card-title">当前数据概况</div>
+          <div className="card-title">DataProfile（供 Model Policy 使用）</div>
           <DataProfileCard profile={dataProfile} />
         </div>
       )}
@@ -233,7 +233,7 @@ export function ModelingPage() {
       {modelPolicy && (
         <div className="card">
           <div className="card-title">
-            模型策略
+            E2P Model Policy
             <span className="id-chip">{modelPolicy.run_id}</span>
             <span className="badge neutral">{modelPolicy.model_policy_version}</span>
           </div>
@@ -247,11 +247,11 @@ export function ModelingPage() {
           </div>
           <ul className="detail-list">
             <li>
-              <span className="dl-key">策略依据</span>
+              <span className="dl-key">reason_codes</span>
               <span className="dl-value mono">{modelPolicy.reason_codes.join(', ')}</span>
             </li>
             <li>
-              <span className="dl-key">最终选择规则</span>
+              <span className="dl-key">final_selection_rule</span>
               <span className="dl-value">{modelPolicy.final_selection_rule}</span>
             </li>
           </ul>

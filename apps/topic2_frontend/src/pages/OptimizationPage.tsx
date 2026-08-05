@@ -233,7 +233,7 @@ export function OptimizationPage() {
             加工任务：{context.processType ? processTaskLabel(context.processType) : '未定义'}
           </StatusBadge>
           <StatusBadge tone="neutral">
-            数据：{dataProfile ? `${dataProfile.n_samples} 组实验 / ${dataProfile.n_unique_designs} 组合` : '未加载'}
+            数据：{dataProfile ? `${dataProfile.n_samples} 样本 / ${dataProfile.n_unique_designs} 组合` : '未加载'}
           </StatusBadge>
           <StatusBadge tone="info">
             设备档案：{context.equipmentId ?? '未选择（退回数据范围）'}
@@ -300,7 +300,7 @@ export function OptimizationPage() {
                 <span className="spinner" /> 检索中…
               </>
             ) : (
-              '检索证据'
+              '检索证据（RAG→E2P）'
             )}
           </button>
           <button

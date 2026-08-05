@@ -4,7 +4,6 @@
 import { useState } from 'react'
 
 import type { ScientificPackState } from '../stores/science'
-import { candidateTypeLabel, semanticRoleLabel } from '../lib/physicsLabels'
 import { StatusBadge } from './StatusBadge'
 
 interface Props {
@@ -55,21 +54,21 @@ export function ScientificEvidencePanel({ pack, loading, error }: Props) {
         onClick={() => setOpen((value) => !value)}
         data-testid="scientific-evidence-toggle"
       >
-        <span>科学证据（文献检索 → AI 精读 → 编译）</span>
+        <span>科学证据（RAG → LLM → E2P）</span>
         <span>{open ? '▾' : '▸'}</span>
       </button>
 
-      {loading && <div className="muted">科学检索与精读执行中…（进度见右侧 Agent 面板）</div>}
+      {loading && <div className="muted">科学检索与精读执行中…</div>}
       {error && <div className="error-text">{error}</div>}
 
       {pack && (
         <div className="row" style={{ margin: '8px 0', gap: 8, flexWrap: 'wrap' }}>
           <StatusBadge tone="ok">LLM: {pack.llmModel || '已配置'}</StatusBadge>
-          <StatusBadge tone="ok">来源文献 {corpusSources}</StatusBadge>
-          <StatusBadge tone="ok">提炼知识 {candidateCount}</StatusBadge>
-          <StatusBadge tone={validatedCount > 0 ? 'ok' : 'warn'}>验证通过 {validatedCount}</StatusBadge>
+          <StatusBadge tone="ok">文献 {corpusSources}</StatusBadge>
+          <StatusBadge tone="ok">知识 {candidateCount}</StatusBadge>
+          <StatusBadge tone={validatedCount > 0 ? 'ok' : 'warn'}>通过 {validatedCount}</StatusBadge>
           {rejectedCount > 0 && (
-            <StatusBadge tone="warn">被拒绝 {rejectedCount}</StatusBadge>
+            <StatusBadge tone="warn">拒绝 {rejectedCount}</StatusBadge>
           )}
         </div>
       )}
@@ -126,7 +125,7 @@ export function ScientificEvidencePanel({ pack, loading, error }: Props) {
 
           {candidateCount > 0 && (
             <div className="section" style={{ marginTop: 8 }}>
-              <div className="card-sub">提炼知识明细（{candidateCount}）</div>
+              <div className="card-sub">提炼候选（{candidateCount}）</div>
               <div style={{ maxHeight: 200, overflowY: 'auto' }}>
                 {(knowledge.candidates as {
                   candidate_id: string
@@ -140,10 +139,10 @@ export function ScientificEvidencePanel({ pack, loading, error }: Props) {
                     key={candidate.candidate_id}
                     style={{ fontSize: 12, padding: '2px 0', borderBottom: '1px solid var(--border, #eee)' }}
                   >
-                    <span className="badge neutral">{candidateTypeLabel(candidate.type)}</span>{' '}
+                    <code>{candidate.type}</code>{' '}
                     {candidate.parameter ?? '—'}
                     {candidate.value != null ? ` = ${candidate.value} ${candidate.unit ?? ''}` : ''}{' '}
-                    <span className="muted">[{semanticRoleLabel(candidate.semantic_role)}]</span>
+                    <span className="muted">[{candidate.semantic_role ?? '?'}]</span>
                   </div>
                 ))}
               </div>

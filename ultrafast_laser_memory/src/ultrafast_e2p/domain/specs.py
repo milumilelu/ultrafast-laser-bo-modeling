@@ -61,6 +61,8 @@ class E2PDecision(BaseModel):
     knowledge_used: list[str] = Field(default_factory=list)
     knowledge_rejected: list[str] = Field(default_factory=list)
     reason_codes: list[str] = Field(default_factory=list)
+    # E2P 主动请求知识（审阅 §5）：FeatureSpec 必需输入中当前缺失者
+    missing_inputs: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     def to_dict(self) -> dict[str, Any]:

@@ -75,4 +75,27 @@ describe('scientific pipeline api adapter', () => {
 
     vi.unstubAllGlobals()
   })
+
+  it('creates an analysis job and lists run traces', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        url.endsWith('/jobs')
+          ? { analysis_run_id: 'sa-1', status: 'queued', stage: 'queued' }
+          : { items: [{ run_id: 'rt-1', task_id: 'TASK-1', pipeline_stats: { completed: 6 } }] },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const job = await agentApi.createAnalysisJob({
+      task_scope: { material: 'SiC' },
+      retrieval_intents: ['formula'],
+    })
+    expect(job.analysis_run_id).toBe('sa-1')
+
+    const runs = await agentApi.listAnalysisRuns()
+    expect(runs.items[0].pipeline_stats.completed).toBe(6)
+
+    vi.unstubAllGlobals()
+  })
 })

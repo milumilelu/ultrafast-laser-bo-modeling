@@ -99,11 +99,12 @@ class PhysicsFeatureBuilder:
         self,
         *,
         engine: PhysicsFeatureEngine | None = None,
-        features: tuple[str, ...] = FEATURE_ORDER,
+        features: tuple[str, ...] | None = None,
         require_spot_radius: bool = True,
     ):
         self.engine = engine or PhysicsFeatureEngine()
-        self.features = features
+        # None → 固定公式表；显式传入 → E2P FeatureSpec 驱动的特征列表
+        self.features = features or FEATURE_ORDER
         self.require_spot_radius = require_spot_radius
 
     def build(

@@ -149,6 +149,32 @@ class ScientificAnalysisJobService:
             job.result = result
             job.status = "completed"
             set_stage("completed", {"detail": "科学分析完成"})
+            # Run Trace（审阅 §9）：贯穿 task→job→corpus→knowledge→pipeline 统计
+            try:
+                from ultrafast_app.services.scientific_trace import (
+                    RecommendationRunTraceService,
+                )
+
+                pipeline_stats = (result.get("pipeline_report") or {}).get("mapping", {})
+                pipeline_stats["reduce_candidates"] = (
+                    (result.get("pipeline_report") or {}).get("reduce", {}).get("candidates", 0)
+                )
+                pipeline_stats["critic_issues"] = (
+                    (result.get("pipeline_report") or {}).get("critic", {}).get("issues_found", 0)
+                )
+                pipeline_stats["coverage_ratio"] = (
+                    (result.get("pipeline_report") or {}).get("coverage", {}).get("coverage_ratio", 0.0)
+                )
+                RecommendationRunTraceService().record(
+                    task_id=str(task_scope.get("task_context_id")),
+                    job_id=job_id,
+                    corpus_pack_id=corpus.corpus_pack_id,
+                    knowledge_pack_id=result.get("knowledge_pack_id"),
+                    pipeline_stats=pipeline_stats,
+                    status="completed",
+                )
+            except Exception as exc:  # noqa: BLE001 - trace 失败不阻断
+                job.detail.append({"stage": "trace", "error": str(exc)[:200]})
         except LLMNotConfiguredError as exc:
             job.status = "failed"
             job.error = str(exc)

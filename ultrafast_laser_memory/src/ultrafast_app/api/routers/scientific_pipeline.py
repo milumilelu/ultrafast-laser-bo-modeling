@@ -42,12 +42,17 @@ class ValidateRequest(BaseModel):
 
 
 class IdentificationV2Request(BaseModel):
-    """参数辨识 V2：三模式（raw/physics/hybrid）+ 设备光学属性（可选）。"""
+    """参数辨识 V2：三模式（raw/physics/hybrid）+ 设备光学属性（可选）。
+
+    knowledge_pack（可选）：共享科学知识包；提供时经 E2P 编译为 FeatureSpec，
+    物理特征列表由 E2P 驱动（而非固定公式表）。
+    """
 
     rows: list[dict[str, Any]] = Field(default_factory=list)
     target: str
     mode: str = "raw"
     device_properties: dict[str, Any] = Field(default_factory=dict)
+    knowledge_pack: dict[str, Any] | None = None
 
 
 @router.post("/scientific-retrieval/build-corpus")
@@ -151,6 +156,15 @@ def get_analysis_job(job_id: str) -> dict[str, Any]:
     return job.to_dict()
 
 
+@router.get("/scientific-analysis/runs")
+def list_analysis_runs(limit: int = 20) -> dict[str, Any]:
+    """Run Trace：科学分析运行记录（task→job→corpus→knowledge→pipeline 统计）。"""
+    from ultrafast_app.services.scientific_trace import RecommendationRunTraceService
+
+    runs = RecommendationRunTraceService().list_recent(limit=min(limit, 100))
+    return {"items": runs}
+
+
 @router.post("/scientific/identification-v2")
 def run_identification_v2(request: IdentificationV2Request) -> dict[str, Any]:
     """参数辨识 V2（文档 §32-33）：raw / physics / hybrid 三模式 + 双排名输出。
@@ -181,9 +195,25 @@ def run_identification_v2(request: IdentificationV2Request) -> dict[str, Any]:
         for name, value in request.device_properties.items()
         if isinstance(value, dict) and "value" in value
     }
+    # E2P 驱动的特征列表（审阅 P2）：knowledge_pack → E2PKnowledgeRouter → FeatureSpec
+    feature_specs = None
+    if request.knowledge_pack:
+        try:
+            from ultrafast_knowledge.scientific.knowledge_router import E2PKnowledgeRouter
+            from ultrafast_knowledge.scientific.schemas import ScientificKnowledgePack
+
+            knowledge = ScientificKnowledgePack.model_validate(request.knowledge_pack)
+            decision = E2PKnowledgeRouter().route(
+                knowledge.candidates, {"material": "auto", "target": request.target}
+            )
+            feature_specs = [spec.feature_id for spec in decision.feature_specs]
+        except Exception:  # noqa: BLE001 - 知识包编译失败回退固定特征表
+            feature_specs = None
     built = None
     if request.mode in {"physics", "hybrid"}:
-        built = PhysicsFeatureBuilder().build(request.rows, device_properties)
+        built = PhysicsFeatureBuilder(
+            features=tuple(feature_specs) if feature_specs else None
+        ).build(request.rows, device_properties)
     feature_columns = {
         "controllable": [
             name for name in (

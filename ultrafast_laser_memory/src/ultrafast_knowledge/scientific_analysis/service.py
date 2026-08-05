@@ -149,6 +149,22 @@ class ScientificKnowledgeService:
         report["targeted_rag_queries"] = self.coverage.targeted_rag_queries(coverage)
         emit("coverage", {"covered": coverage.coverage_ratio, "missing": len(coverage.missing)})
 
+        # Coverage 闭环（审阅 §4）：缺失类别 → 主动 Targeted RAG 检索 → 增量 Map，
+        # 而不是只输出提示。
+        if not coverage.sufficient() and sources is None:
+            targeted = self._targeted_retrieval(pack.task_scope, coverage.missing[:2])
+            if targeted:
+                emit("mapping", {"current": 0, "total": len(targeted), "targeted": True})
+                targeted_analyses, _targeted_report = self._map_phase(
+                    pack, sources=targeted, emit=emit
+                )
+                analyses = [*analyses, *targeted_analyses]
+                coverage = self.coverage.assess(analyses)
+                report["coverage"] = coverage.to_dict()
+                report["targeted_mapped"] = len(targeted_analyses)
+                report["targeted_sources"] = [t.source_id for t in targeted]
+                emit("coverage", {"covered": coverage.coverage_ratio, "missing": len(coverage.missing), "targeted": True})
+
         if level == "STANDARD":
             return {
                 **self._pack_from_analyses(analyses, pack),
@@ -187,6 +203,71 @@ class ScientificKnowledgeService:
         return {**reduced.model_dump(mode="json"), "pipeline_report": report}
 
     # ------------------------------------------------------------- helpers
+    def _targeted_retrieval(
+        self,
+        task_scope: dict[str, Any],
+        missing_categories: list[str],
+    ) -> list[CorpusSource]:
+        """缺失类别 → Targeted RAG 检索 → 新 CorpusSource（增量 Map 输入）。
+
+        用类别检索词（而非泛搜）在语料库中精确检索，返回未出现在原语料包
+        中的来源。检索失败返回空列表（不阻断主流程）。
+        """
+        from ultrafast_knowledge.corpus.schemas import CorpusSection, CorpusSource
+        from ultrafast_knowledge.rag.metadata_filter import enforce_purpose
+        from ultrafast_knowledge.rag.query_service import query_rag
+        from ultrafast_knowledge.scientific_analysis.coverage import CATEGORY_SEARCH_HINTS
+
+        sources: list[CorpusSource] = []
+        seen_papers: set[str] = set()
+        filters = {"material": task_scope["material"]} if task_scope.get("material") else {}
+        laser = {"fs": "femtosecond", "ps": "picosecond"}.get(
+            str(task_scope.get("laser_type") or "").lower(), ""
+        )
+        for category in missing_categories:
+            hints = CATEGORY_SEARCH_HINTS.get(category, ())
+            if not hints:
+                continue
+            query = " ".join(
+                str(item) for item in (task_scope.get("material"), laser, *hints) if item
+            )
+            try:
+                pack = query_rag(
+                    {
+                        "query": query,
+                        "filters": filters,
+                        "top_k": 3,
+                        "purpose": "parameter_recommendation",
+                        "index_name": "literature_default",
+                    }
+                )
+            except Exception:  # noqa: BLE001,S112 - 补缺检索失败不阻断主流程
+                continue
+            for hit in pack.get("hits") or []:
+                if not enforce_purpose(hit, "parameter_recommendation"):
+                    continue
+                paper_id = str(hit.get("paper_id") or "unknown")
+                if paper_id in seen_papers:
+                    continue
+                seen_papers.add(paper_id)
+                sources.append(
+                    CorpusSource(
+                        source_id=f"tg-{paper_id[-8:]}",
+                        source_type="literature",
+                        paper_id=paper_id,
+                        title=str(hit.get("title") or ""),
+                        sections=[
+                            CorpusSection(
+                                section_type="other",
+                                page=hit.get("page_start"),
+                                chunk_ids=[str(hit["chunk_id"])] if hit.get("chunk_id") else [],
+                                text=str(hit.get("content") or ""),
+                            )
+                        ],
+                    )
+                )
+        return sources
+
     def _map_phase(
         self,
         pack: EvidenceCorpusPack,

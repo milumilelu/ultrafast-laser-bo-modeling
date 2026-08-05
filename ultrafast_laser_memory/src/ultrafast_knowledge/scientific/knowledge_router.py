@@ -88,10 +88,16 @@ FORMULA_REQUIRED_INPUTS: dict[str, list[str]] = {
 
 
 class E2PKnowledgeRouter:
-    """approved knowledge → E2PDecision（唯一编译入口）。"""
+    """approved knowledge → E2PDecision（唯一编译入口）。
 
-    def __init__(self, *, feature_version: str = "feature-spec-v1"):
+    治理门（审阅 P1）：默认只编译已审核批准的知识（approval_checker 注入时逐条
+    校验 knowledge_candidate.review_status=approved）；未审核候选进入
+    knowledge_rejected（reason: pending_review），绝不直接消费 LLM 输出。
+    """
+
+    def __init__(self, *, feature_version: str = "feature-spec-v1", approval_checker=None):
         self.feature_version = feature_version
+        self.approval_checker = approval_checker
 
     def route(
         self,
@@ -108,6 +114,10 @@ class E2PKnowledgeRouter:
         constraint_specs: list[ConstraintSpec] = []
         properties: dict[str, tuple[float, str]] = {}
         for candidate in candidates:
+            if self.approval_checker is not None and not self.approval_checker(candidate.candidate_id):
+                knowledge_rejected.append(candidate.candidate_id)
+                reasons.append("pending_review: knowledge not approved for E2P compilation")
+                continue
             candidate_type = candidate.type
             if candidate_type == CandidateType.FORMULA:
                 feature_id = FORMULA_TO_FEATURE.get((candidate.name or "").lower())
@@ -254,7 +264,21 @@ class E2PKnowledgeRouter:
             knowledge_used=list(dict.fromkeys(knowledge_used)),
             knowledge_rejected=list(dict.fromkeys(knowledge_rejected)),
             reason_codes=reasons,
+            missing_inputs=self._missing_inputs(list(feature_specs.values()), properties),
         )
+
+    @staticmethod
+    def _missing_inputs(
+        feature_specs: list[FeatureSpec],
+        available_properties: dict[str, tuple[float, str]],
+    ) -> list[str]:
+        """E2P 主动请求知识（审阅 §5）：FeatureSpec 的必需输入中当前不可得者。"""
+        missing: list[str] = []
+        for spec in feature_specs:
+            for name in [*spec.required_inputs, *spec.required_properties]:
+                if name not in available_properties and name not in missing:
+                    missing.append(name)
+        return missing
 
     def _compile_prior_artifact(
         self, preferences: list[dict[str, Any]], task_scope: dict[str, Any]

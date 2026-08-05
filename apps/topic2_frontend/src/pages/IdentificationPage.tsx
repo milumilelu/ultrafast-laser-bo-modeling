@@ -10,7 +10,6 @@ import { DataProfileCard } from '../components/DataProfileCard'
 import { StatusBadge } from '../components/StatusBadge'
 import { effectClass, effectLabel, formatNumber } from '../lib/format'
 import { objectiveLabel, parameterLabel } from '../lib/canonical'
-import { mechanismGroupLabel, physicsFeatureLabel } from '../lib/physicsLabels'
 import { taskContextToScope } from '../lib/scope'
 import { useScopeExperiments } from '../lib/scopeData'
 import { usePageContextStore } from '../stores/pageContext'
@@ -154,9 +153,9 @@ export function IdentificationPage() {
     <div>
       <h1>参数辨识</h1>
       <p className="card-sub">
-        基于当前任务（{context.taskContextId}:v{context.version}）。可选三种分析视角：仅看
-        可调工艺旋钮、仅看物理作用过程、或两者结合；辨识结果区分「可控参数」与
-        「物理机理特征」两组排名。设备/材料属性来自工艺任务页设置或共享科学知识。
+        基于当前 Task Context（{context.taskContextId}:v{context.version}）。支持 raw /
+        physics / hybrid 三模式与双排名（可控参数 + 机理特征）；设备光学/材料属性从
+        工艺任务页设置后自动读取，物理特征由公式引擎构建。
       </p>
 
       <div className="row" style={{ marginBottom: 16 }}>
@@ -164,12 +163,12 @@ export function IdentificationPage() {
           加工目标：{context.objective ? objectiveLabel(context.objective) : '未定义'}
         </StatusBadge>
         <StatusBadge tone={gates?.identification ? 'ok' : 'warn'}>
-          当前数据：{dataProfile ? `${dataProfile.n_samples} 组实验 / ${dataProfile.n_unique_designs} 种参数组合` : '—'}
+          当前 scope 数据：{dataProfile ? `${dataProfile.n_samples} 样本 / ${dataProfile.n_unique_designs} 设计` : '—'}
         </StatusBadge>
       </div>
 
       <div className="card">
-        <div className="card-title">参数辨识：分析视角与物理特征</div>
+        <div className="card-title">参数辨识 V2：三模式 + 物理特征工程</div>
         <div className="row" style={{ marginBottom: 12 }}>
           {(['raw', 'physics', 'hybrid'] as Mode[]).map((value) => (
             <label key={value} style={{ marginRight: 16 }}>
@@ -180,11 +179,7 @@ export function IdentificationPage() {
                 checked={mode === value}
                 onChange={() => setMode(value)}
               />
-              {value === 'raw'
-                ? '工艺旋钮视角（只看可直接设置的参数）'
-                : value === 'physics'
-                  ? '物理过程视角（只看机理特征）'
-                  : '综合视角（两者结合）'}
+              {value === 'raw' ? 'raw（仅可控参数）' : value === 'physics' ? 'physics（仅机理特征）' : 'hybrid（混合）'}
             </label>
           ))}
         </div>
@@ -192,24 +187,19 @@ export function IdentificationPage() {
         {mode !== 'raw' && (
           <div style={{ marginBottom: 12, fontSize: 13 }}>
             <StatusBadge tone={spotComplete ? 'ok' : 'warn'}>
-              光斑半径：{deviceProperties.spotRadiusUm || '未设置'} μm（
-              {deviceProperties.spotDefinition === '1/e2'
-                ? '1/e² 定义'
-                : deviceProperties.spotDefinition === 'fwhm'
-                  ? 'FWHM 定义'
-                  : '未定义'}
-              ）
+              设备光学属性：spot_radius={deviceProperties.spotRadiusUm || '—'} um
+              （{deviceProperties.spotDefinition || '未定义'}）
             </StatusBadge>{' '}
             <StatusBadge tone={deviceProperties.thermalDiffusivityM2S ? 'ok' : 'warn'}>
-              热扩散系数：{deviceProperties.thermalDiffusivityM2S || '未设置'}
+              热扩散系数：{deviceProperties.thermalDiffusivityM2S || '—'}
             </StatusBadge>{' '}
             <StatusBadge tone={deviceProperties.ablationThresholdJcm2 ? 'ok' : 'warn'}>
-              烧蚀阈值：{deviceProperties.ablationThresholdJcm2 || '未设置'} J/cm²
+              烧蚀阈值：{deviceProperties.ablationThresholdJcm2 || '—'} J/cm²
             </StatusBadge>
             {!spotComplete && (
               <div className="muted" style={{ marginTop: 4 }}>
-                光斑半径与其定义未成对设置 —— 依赖光斑的物理特征（峰值通量、归一化通量、
-                脉冲重叠率等）将无法计算，可在工艺任务页补全。
+                spot_radius_um 与 spot_definition 未在工艺任务页成对设置 —— 涉及光斑的物理特征
+                （peak_fluence / normalized_fluence / pulse_overlap 等）将不可用。
               </div>
             )}
           </div>
@@ -219,11 +209,11 @@ export function IdentificationPage() {
           className="btn primary"
           onClick={runIdentificationV2}
           disabled={v2Loading || loading || !gates?.identification}
-          title="分析各参数对加工结果的影响程度；缺少设备属性时如实标注无法计算的物理特征"
+          title="三模式参数辨识：物理特征由公式引擎构建，缺设备属性时如实显示 unavailable"
         >
           {v2Loading ? (
             <>
-              <span className="spinner" /> 特征构建 + 分析中…
+              <span className="spinner" /> 特征构建 + 辨识中…
             </>
           ) : (
             '运行参数辨识'
@@ -232,29 +222,16 @@ export function IdentificationPage() {
         {featureBuild && (
           <div style={{ marginTop: 8, fontSize: 13 }}>
             <StatusBadge tone={featureBuild.available_features.length > 0 ? 'ok' : 'warn'}>
-              物理特征可用：{featureBuild.available_features.length} 项
+              物理特征可用：{featureBuild.available_features.length}
             </StatusBadge>{' '}
             {featureBuild.missing_device_properties.length > 0 && (
               <StatusBadge tone="warn">
-                缺少设备属性：{featureBuild.missing_device_properties
-                  .map((name) =>
-                    name === 'spot_radius_um'
-                      ? '光斑半径'
-                      : name === 'thermal_diffusivity_m2_s'
-                        ? '热扩散系数'
-                        : name === 'ablation_threshold_J_m2'
-                          ? '烧蚀阈值'
-                          : name,
-                  )
-                  .join('、')}
+                缺失属性：{featureBuild.missing_device_properties.join(', ')}
               </StatusBadge>
             )}
             {featureBuild.unavailable_features.length > 0 && (
               <div className="muted" style={{ marginTop: 4 }}>
-                无法计算的物理特征：{featureBuild.unavailable_features
-                  .map(physicsFeatureLabel)
-                  .join('、')}
-                （不猜测缺项，补全属性后重试）
+                不可用特征：{featureBuild.unavailable_features.join(', ')}（不静默假设，请在工艺任务页补全属性后重试）
               </div>
             )}
           </div>
@@ -266,17 +243,17 @@ export function IdentificationPage() {
       {v2Result && (
         <div className="card">
           <div className="card-title">
-            辨识结果（{v2Result.mode === 'raw' ? '工艺旋钮视角' : v2Result.mode === 'physics' ? '物理过程视角' : '综合视角'}，交叉验证置换重要性）
+            双排名结果（mode: {v2Result.mode}，Group-CV OOF permutation importance）
           </div>
           {v2Result.controllable_ranking.length > 0 && (
             <div className="section" style={{ marginBottom: 12 }}>
-              <div className="card-sub">A. 工艺旋钮影响排名（可直接设置的参数）</div>
+              <div className="card-sub">A. 可控参数重要性（Controllable）</div>
               <table className="table">
                 <thead>
                   <tr>
                     <th>排名</th>
                     <th>参数</th>
-                    <th>影响程度</th>
+                    <th>importance</th>
                     <th>方向</th>
                   </tr>
                 </thead>
@@ -299,13 +276,13 @@ export function IdentificationPage() {
           )}
           {v2Result.mechanism_ranking.length > 0 && (
             <div className="section">
-              <div className="card-sub">B. 物理机理特征影响排名（反映物理作用过程）</div>
+              <div className="card-sub">B. 机理特征重要性（Mechanism Descriptor）</div>
               <table className="table">
                 <thead>
                   <tr>
                     <th>排名</th>
-                    <th>物理机理特征</th>
-                    <th>影响程度</th>
+                    <th>机理特征</th>
+                    <th>importance</th>
                     <th>方向</th>
                   </tr>
                 </thead>
@@ -313,7 +290,7 @@ export function IdentificationPage() {
                   {v2Result.mechanism_ranking.map((item) => (
                     <tr key={item.feature}>
                       <td>{item.rank}</td>
-                      <td>{physicsFeatureLabel(item.feature)}</td>
+                      <td>{item.feature}</td>
                       <td className="mono">{formatNumber(item.importance, 4)}</td>
                       <td>
                         <span className={effectClass(item.effect_direction)}>
@@ -326,10 +303,10 @@ export function IdentificationPage() {
               </table>
               {Object.keys(v2Result.mechanism_group_importance).length > 0 && (
                 <div className="card-sub" style={{ marginTop: 8 }}>
-                  机理类别影响：{' '}
+                  机理组重要性：{' '}
                   {Object.entries(v2Result.mechanism_group_importance).map(([group, value]) => (
                     <StatusBadge key={group} tone="info">
-                      {mechanismGroupLabel(group)}：{formatNumber(value, 3)}
+                      {group}: {formatNumber(value, 3)}
                     </StatusBadge>
                   ))}
                 </div>
@@ -344,12 +321,12 @@ export function IdentificationPage() {
       )}
 
       {!v2Result && !v2Loading && !v2Error && (
-        <EmptyState message="尚未运行参数辨识。完成后将在此展示工艺旋钮与物理机理两组影响排名。" />
+        <EmptyState message="尚未运行参数辨识。完成后将在此展示可控参数与机理特征双排名。" />
       )}
 
       {dataProfile && (
         <div className="card">
-          <div className="card-title">当前数据概况</div>
+          <div className="card-title">当前数据状态（DataProfile）</div>
           <DataProfileCard profile={dataProfile} />
         </div>
       )}

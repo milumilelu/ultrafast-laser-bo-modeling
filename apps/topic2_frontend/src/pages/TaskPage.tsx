@@ -230,10 +230,10 @@ export function TaskPage() {
           </div>
         )}
 
-        <div className="card-title" style={{ marginTop: 16 }}>设备光学与材料属性（用于物理特征计算）</div>
+        <div className="card-title" style={{ marginTop: 16 }}>设备光学/材料属性（物理特征构建输入）</div>
         <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label>
-            光斑半径（μm）
+            spot_radius_um（光斑半径）
             <input
               type="number"
               step="0.1"
@@ -251,7 +251,7 @@ export function TaskPage() {
             />
           </label>
           <label>
-            光斑定义（必须与半径成对）
+            spot_definition（必须与半径成对）
             <select
               value={context.deviceProperties.spotDefinition}
               onChange={(event) =>
@@ -266,11 +266,11 @@ export function TaskPage() {
             >
               <option value="">— 选择定义 —</option>
               <option value="1/e2">1/e²</option>
-              <option value="fwhm">FWHM（半高全宽）</option>
+              <option value="fwhm">FWHM</option>
             </select>
           </label>
           <label>
-            热扩散系数（m²/s）
+            thermal_diffusivity_m2_s
             <input
               type="number"
               step="1e-7"
@@ -288,7 +288,7 @@ export function TaskPage() {
             />
           </label>
           <label>
-            烧蚀阈值（J/cm²）
+            ablation_threshold_J/cm2
             <input
               type="number"
               step="0.01"
@@ -309,7 +309,8 @@ export function TaskPage() {
         {context.deviceProperties.spotRadiusUm &&
           !context.deviceProperties.spotDefinition && (
             <div className="warn-banner" style={{ margin: 0, marginTop: 8 }}>
-              光斑半径与其定义必须成对提供（定义不明的光斑无法用于峰值通量等物理计算）。
+              spot_radius_um 与 spot_definition 必须成对提供（禁止将未知定义的 spot
+              diameter 直接用于高斯峰值通量计算）。
             </div>
           )}
       </div>
@@ -408,20 +409,20 @@ export function TaskPage() {
           className="btn"
           onClick={runScientificAnalysis}
           disabled={!context.materialId || !context.laserType}
-          title="任务级科学检索与精读：结果由参数辨识/工艺建模/工艺优化共享，进度在右侧 Agent 面板实时显示"
+          title="任务级科学检索与精读（RAG→LLM→E2P）：结果由参数辨识/工艺建模/工艺优化共享，进度在右侧 Agent 面板实时显示"
         >
-          科学检索与精读
+          科学检索与精读（RAG→LLM→E2P）
         </button>
         <StatusBadge tone="neutral">修改必须由人工确认后生效</StatusBadge>
       </div>
 
       {scientificPack && (
         <div className="card" style={{ marginTop: 16 }}>
-          <div className="card-title">共享科学知识（供后续分析使用）</div>
+          <div className="card-title">共享科学知识（供辨识 / 建模 / 优化使用）</div>
           <div className="row" style={{ margin: '8px 0', gap: 8, flexWrap: 'wrap' }}>
             <StatusBadge tone="ok">LLM: {scientificPack.llmModel || '已配置'}</StatusBadge>
             <StatusBadge tone="ok">
-              提炼知识：{(scientificPack.knowledge?.candidates as unknown[] | undefined)?.length ?? 0}
+              知识候选：{(scientificPack.knowledge?.candidates as unknown[] | undefined)?.length ?? 0}
             </StatusBadge>
             <StatusBadge tone="ok">
               Known：{(scientificPack.knowledge?.known as unknown[] | undefined)?.length ?? 0}
@@ -431,7 +432,7 @@ export function TaskPage() {
             </StatusBadge>
           </div>
           <div className="muted" style={{ fontSize: 12 }}>
-            分析结果已共享：参数辨识自动使用其中提炼的阈值与材料属性；建模与优化页面共用同一份知识。
+            分析结果已共享：辨识页自动使用其中提炼的阈值/材料属性；建模页与优化页共用此知识包。
           </div>
         </div>
       )}

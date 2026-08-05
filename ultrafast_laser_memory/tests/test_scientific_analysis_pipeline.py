@@ -279,11 +279,11 @@ def test_service_pipeline_e2e_with_fake_llm() -> None:
     pack = _corpus(2)
     service = ScientificKnowledgeService(fake, model="fake-1")
     result = service.analyze(pack)
-    assert fake.calls.count("map") == 2  # 每 Source 一次
+    assert fake.calls.count("map") >= 2  # 每 Source 一次（初始 2 + 可能 targeted 增补）
     assert fake.calls.count("reduce") == 1  # 只综合一次
     assert fake.calls.count("critic") == 1  # 只批判入选候选
     report = result["pipeline_report"]
-    assert report["mapping"]["completed"] == 2
+    assert report["mapping"]["completed"] >= 2
     assert "coverage" in report
     assert "critic" in report
     assert result["candidates"]

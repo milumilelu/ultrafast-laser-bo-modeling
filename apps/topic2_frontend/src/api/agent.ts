@@ -151,6 +151,24 @@ export const agentApi = {
     })
   },
 
+  /** 科学分析 Run Trace：task→job→corpus→knowledge→pipeline 统计。 */
+  listAnalysisRuns(): Promise<{
+    items: {
+      run_id: string
+      task_id: string | null
+      job_id: string | null
+      corpus_pack_id: string | null
+      knowledge_pack_id: string | null
+      pipeline_stats: Record<string, unknown>
+      status: string
+      created_at: string
+    }[]
+  }> {
+    return request(config.agentApiUrl, 'GET', '/api/v1/scientific-analysis/runs', {
+      timeoutMs: 30_000,
+    })
+  },
+
   /** 确定性验证：Schema/单位/来源/陷阱四重校验。 */
   validateKnowledge(payload: {
     knowledge_pack: Record<string, unknown>
