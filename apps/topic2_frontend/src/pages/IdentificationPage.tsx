@@ -240,9 +240,9 @@ export function IdentificationPage() {
             </StatusBadge>
             {!profileSpotReady && (
               <div className="muted" style={{ marginTop: 4 }}>
-                设备档案未配置 1/e² 光斑定义（spot_definition）——涉及光斑的物理特征
-                （peak_fluence / normalized_fluence / pulse_overlap 等）将不可用；
-                请在设备管理中编辑设备档案。
+                设备档案未配置 1/e² 光斑定义——仅涉及光斑的物理特征（peak_fluence /
+                normalized_fluence / pulse_overlap 等）不可用；**其余特征与 raw 模式照常运行**，
+                不阻塞辨识。这些属性也可由工艺任务分析提炼并审核后自动使用。
               </div>
             )}
           </div>

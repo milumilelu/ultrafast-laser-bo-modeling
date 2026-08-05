@@ -26,6 +26,7 @@ from ultrafast_knowledge.corpus.schemas import (
 )
 from ultrafast_knowledge.rag.metadata_filter import enforce_purpose, metadata_for_hit
 from ultrafast_knowledge.rag.query_service import query_rag
+from ultrafast_knowledge.rag.relaxed_query import query_rag_relaxed
 from ultrafast_memory.core.ids import stable_id
 from ultrafast_memory.db.session import get_connection
 
@@ -84,7 +85,7 @@ class ScientificCorpusBuilder:
         all_raw = 0
         all_filtered = 0
         for intent in intents:
-            pack = query_rag(
+            pack = query_rag_relaxed(
                 {
                     "query": queries[intent],
                     "filters": filters,
@@ -93,6 +94,12 @@ class ScientificCorpusBuilder:
                     "index_name": "literature_default",
                 }
             )
+            relaxed = (pack.get("retrieval_metadata") or {}).get("relaxed") or {}
+            if relaxed.get("material_filter_relaxed"):
+                trace.warnings.append(
+                    f"material_filter_relaxed:{relaxed.get('strict_material')} — 语料标签不一致，"
+                    "已放宽材料过滤（适用性由 E2P 逐维判定）"
+                )
             hits = list(pack.get("hits") or [])
             all_raw += int(
                 (pack.get("retrieval_metadata") or {})

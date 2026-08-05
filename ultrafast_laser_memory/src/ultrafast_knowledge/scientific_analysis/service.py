@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from ultrafast_knowledge.corpus.schemas import CorpusSource, EvidenceCorpusPack
+from ultrafast_knowledge.rag.metadata_filter import enforce_purpose
+from ultrafast_knowledge.rag.relaxed_query import query_rag_relaxed
 from ultrafast_knowledge.scientific.schemas import ScientificKnowledgePack
 from ultrafast_knowledge.scientific.validator import DeterministicScientificValidator
 from ultrafast_knowledge.scientific_analysis.coverage import CoveragePlanner
@@ -214,8 +216,6 @@ class ScientificKnowledgeService:
         中的来源。检索失败返回空列表（不阻断主流程）。
         """
         from ultrafast_knowledge.corpus.schemas import CorpusSection, CorpusSource
-        from ultrafast_knowledge.rag.metadata_filter import enforce_purpose
-        from ultrafast_knowledge.rag.query_service import query_rag
         from ultrafast_knowledge.scientific_analysis.coverage import CATEGORY_SEARCH_HINTS
 
         sources: list[CorpusSource] = []
@@ -232,7 +232,7 @@ class ScientificKnowledgeService:
                 str(item) for item in (task_scope.get("material"), laser, *hints) if item
             )
             try:
-                pack = query_rag(
+                pack = query_rag_relaxed(
                     {
                         "query": query,
                         "filters": filters,

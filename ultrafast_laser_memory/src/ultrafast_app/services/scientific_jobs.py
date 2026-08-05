@@ -163,6 +163,33 @@ class ScientificAnalysisJobService:
             job.result = result
             job.status = "completed"
             set_stage("completed", {"detail": "科学分析完成"})
+            # 候选写入工艺记忆（knowledge_candidate + review task，pending_review）
+            try:
+                from ultrafast_knowledge.scientific.schemas import (
+                    ScientificKnowledgePack,
+                )
+                from ultrafast_knowledge.scientific.validator import (
+                    DeterministicScientificValidator,
+                    default_source_checker,
+                )
+                from ultrafast_memory.db.session import get_connection
+
+                pack = ScientificKnowledgePack.model_validate(result)
+                validator = DeterministicScientificValidator(
+                    source_checker=default_source_checker(get_connection)
+                )
+                validation = validator.validate(pack)
+                persisted = ScientificAnalysisService.persist_static(
+                    get_connection, pack, validation
+                )
+                job.detail.append(
+                    {
+                        "stage": "knowledge_memory",
+                        "persisted": len(persisted.get("persisted_candidate_ids", [])),
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001 - 记忆写入失败不阻断
+                job.detail.append({"stage": "knowledge_memory", "error": str(exc)[:200]})
             # Run Trace（审阅 §9）：贯穿 task→job→corpus→knowledge→pipeline 统计
             try:
                 from ultrafast_app.services.scientific_trace import (

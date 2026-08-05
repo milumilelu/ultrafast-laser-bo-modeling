@@ -16,6 +16,7 @@ from ultrafast_knowledge.rag.parameter_recommendation import (
     _text_observations,
 )
 from ultrafast_knowledge.rag.query_service import query_rag
+from ultrafast_knowledge.rag.relaxed_query import query_rag_relaxed
 
 # Agent 抽取参数名 → Topic2 核心参数名（含单位换算）
 PARAMETER_MAPPING = {
@@ -70,7 +71,8 @@ def rag_evidence_to_topic2(
         filters["material"] = material
     # 工艺/几何只进入查询文本，不做硬过滤：文献语料的 process 元数据覆盖不全，
     # 语义匹配由查询完成，scope 适用性由下游 E2P compile 逐维判定。
-    pack = query_rag(
+    # material 过滤分级放宽（语料标签不一致时自动去掉 material 过滤重查）。
+    pack = query_rag_relaxed(
         {
             "query": _build_evidence_query(task_scope, query),
             "filters": filters,

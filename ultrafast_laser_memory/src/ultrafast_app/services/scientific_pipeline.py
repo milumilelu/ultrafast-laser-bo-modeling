@@ -91,14 +91,23 @@ class ScientificAnalysisService:
         validation: ValidationResult,
     ) -> dict[str, Any]:
         """candidate 落库（knowledge_candidate）+ 审核任务（knowledge_review_task）。"""
+        return self.persist_static(self.connection, knowledge, validation)
+
+    @staticmethod
+    def persist_static(
+        connection: Any,
+        knowledge: ScientificKnowledgePack,
+        validation: ValidationResult,
+    ) -> dict[str, Any]:
+        """静态落库入口（Job worker 使用，不依赖实例构造的 LLM client）。"""
         persisted: list[str] = []
         review_ids: list[str] = []
-        with self.connection() as conn:
+        with connection() as conn:
             for candidate in knowledge.candidates:
                 if candidate.candidate_id in validation.rejected_candidates:
                     continue
                 persisted.append(candidate.candidate_id)
-                claim = self._render_claim(candidate)
+                claim = _render_claim_static(candidate)
                 source_refs = [
                     {
                         "paper_id": ref.paper_id,
@@ -168,25 +177,28 @@ class ScientificAnalysisService:
             "persisted_candidate_ids": persisted,
             "review_ids": review_ids,
             "rejected_candidate_ids": validation.rejected_candidates,
-            "llm_model": self.pipeline.model,
         }
 
     @staticmethod
     def _render_claim(candidate: ScientificKnowledgeCandidate) -> str:
-        parts = []
-        if candidate.type.value:
-            parts.append(f"[{candidate.type.value}]")
-        if candidate.parameter:
-            parts.append(candidate.parameter)
-        value_parts = []
-        if candidate.value is not None:
-            value_parts.append(str(candidate.value))
-        if candidate.lower is not None and candidate.upper is not None:
-            value_parts.append(f"{candidate.lower}..{candidate.upper}")
-        if value_parts and candidate.unit:
-            value_parts[-1] = f"{value_parts[-1]} {candidate.unit}"
-        if value_parts:
-            parts.append("=" + " ".join(value_parts))
-        if candidate.relation:
-            parts.append(f"relation:{candidate.relation}")
-        return " ".join(parts)
+        return _render_claim_static(candidate)
+
+
+def _render_claim_static(candidate: ScientificKnowledgeCandidate) -> str:
+    parts = []
+    if candidate.type.value:
+        parts.append(f"[{candidate.type.value}]")
+    if candidate.parameter:
+        parts.append(candidate.parameter)
+    value_parts = []
+    if candidate.value is not None:
+        value_parts.append(str(candidate.value))
+    if candidate.lower is not None and candidate.upper is not None:
+        value_parts.append(f"{candidate.lower}..{candidate.upper}")
+    if value_parts and candidate.unit:
+        value_parts[-1] = f"{value_parts[-1]} {candidate.unit}"
+    if value_parts:
+        parts.append("=" + " ".join(value_parts))
+    if candidate.relation:
+        parts.append(f"relation:{candidate.relation}")
+    return " ".join(parts)
