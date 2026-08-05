@@ -118,17 +118,48 @@ class GlobalSynthesizer:
         task_scope: dict[str, Any],
         corpus_pack_id: str,
     ) -> ScientificKnowledgePack:
+        # 空语料/全部分析失败：不调用 LLM（避免对空输入产生不可解析输出）
+        if not analyses:
+            return ScientificKnowledgePack(
+                knowledge_pack_id=f"kp-reduce-{corpus_pack_id[-12:]}",
+                source_corpus_pack_id=corpus_pack_id,
+                task_scope=task_scope,
+                unknown=[
+                    KnowledgeGap(
+                        topic="no_corpus",
+                        description="检索语料为空：当前材料/工艺组合在文献库中无匹配来源，无法提炼科学知识。",
+                    )
+                ],
+                llm_model=self.model,
+                prompt_version="global-reduce-v1",
+            )
         rendered = render_analyses(analyses)
-        response = self.client.chat(
-            [
-                {"role": "system", "content": REDUCE_PROMPT},
-                {"role": "user", "content": rendered},
-            ],
-            temperature=self.temperature,
-            timeout=self.timeout,
-        )
-        content = str(response.get("content") or response.get("message") or "")
-        raw = _extract_json(content)
+        try:
+            response = self.client.chat(
+                [
+                    {"role": "system", "content": REDUCE_PROMPT},
+                    {"role": "user", "content": rendered},
+                ],
+                temperature=self.temperature,
+                timeout=self.timeout,
+            )
+            content = str(response.get("content") or response.get("message") or "")
+            raw = _extract_json(content)
+        except (ValueError, json.JSONDecodeError):
+            # LLM 输出不可解析：不伪造知识，返回空包并如实标注
+            return ScientificKnowledgePack(
+                knowledge_pack_id=f"kp-reduce-{corpus_pack_id[-12:]}",
+                source_corpus_pack_id=corpus_pack_id,
+                task_scope=task_scope,
+                unknown=[
+                    KnowledgeGap(
+                        topic="reduce_parse_failed",
+                        description="全局综合输出无法解析（LLM 返回非 JSON），本次未提炼结构化知识。",
+                    )
+                ],
+                llm_model=self.model,
+                prompt_version="global-reduce-v1",
+            )
         candidates = []
         for item in raw.get("candidates", []):
             if not isinstance(item, dict):

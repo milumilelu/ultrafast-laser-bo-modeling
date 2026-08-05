@@ -30,10 +30,13 @@ export function ScientificAnalysisProgress() {
   useEffect(() => {
     if (!analysisJob || !analysisJobPolling) return
     let cancelled = false
+    let failures = 0
     const poll = async () => {
       try {
         const job = await agentApi.getAnalysisJob(analysisJob.jobId)
         if (cancelled) return
+        failures = 0
+        const finished = job.status === 'completed' || job.status === 'failed'
         setAnalysisJob(
           {
             jobId: job.analysis_run_id,
@@ -43,7 +46,7 @@ export function ScientificAnalysisProgress() {
             detail: job.detail,
             error: job.error,
           },
-          job.status !== 'completed' && job.status !== 'failed',
+          !finished,
         )
         if (job.status === 'completed' && job.result) {
           // 完成后结果写入共享科学包（辨识/建模/优化页共享）
@@ -72,15 +75,23 @@ export function ScientificAnalysisProgress() {
             })
           }
         }
+        if (!finished && !cancelled) {
+          window.setTimeout(poll, 2000)
+        }
       } catch {
-        if (!cancelled) setAnalysisJob(analysisJob, false)
+        // 轮询失败不停止：重试（最多 3 次后暂停并提示），避免界面卡在旧状态
+        if (cancelled) return
+        failures += 1
+        if (failures >= 3) {
+          setAnalysisJob({ ...analysisJob, error: '分析任务状态查询失败（服务可能已重启）——请重新运行工艺任务分析。' }, false)
+          return
+        }
+        window.setTimeout(poll, 2000)
       }
     }
-    const timer = window.setInterval(poll, 2000)
     void poll()
     return () => {
       cancelled = true
-      window.clearInterval(timer)
     }
   }, [analysisJob, analysisJobPolling, setAnalysisJob, setScientificPack, setRagEvidence])
 
