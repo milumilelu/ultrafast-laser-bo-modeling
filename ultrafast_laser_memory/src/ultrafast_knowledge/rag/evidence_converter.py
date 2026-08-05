@@ -15,7 +15,6 @@ from ultrafast_knowledge.rag.parameter_recommendation import (
     _source_ref,
     _text_observations,
 )
-from ultrafast_knowledge.rag.query_service import query_rag
 from ultrafast_knowledge.rag.relaxed_query import query_rag_relaxed
 
 # Agent 抽取参数名 → Topic2 核心参数名（含单位换算）
