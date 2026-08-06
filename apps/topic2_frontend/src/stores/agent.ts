@@ -57,6 +57,9 @@ interface AgentStore extends AgentContextState {
   setExpanded: (expanded: boolean) => void
   addUserMessage: (content: string) => void
   addAssistantMessage: (content: string, meta: Partial<AgentMessage>) => void
+  startAssistantMessage: () => string
+  appendAssistantContent: (messageId: string, delta: string) => void
+  finishAssistantMessage: (messageId: string, meta: Partial<AgentMessage> & { status?: AgentStatus }) => void
   addProposal: (proposal: Omit<AgentProposal, 'status'>) => AgentProposal
   resolveProposal: (proposalId: string, accepted: boolean) => void
   resetConversation: () => void
@@ -124,6 +127,46 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
           runId: meta.runId,
         },
       ],
+    })),
+  /** 流式：创建空 assistant 消息，返回其 id（后续 append/finish）。 */
+  startAssistantMessage: () => {
+    const messageId = nextMessageId()
+    set((state) => ({
+      status: 'thinking',
+      messages: [
+        ...state.messages,
+        {
+          id: messageId,
+          role: 'assistant',
+          content: '',
+          timestamp: new Date().toISOString(),
+          toolCalls: [],
+          references: [],
+        },
+      ],
+    }))
+    return messageId
+  },
+  appendAssistantContent: (messageId, delta) =>
+    set((state) => ({
+      messages: state.messages.map((message) =>
+        message.id === messageId ? { ...message, content: message.content + delta } : message,
+      ),
+    })),
+  finishAssistantMessage: (messageId, meta) =>
+    set((state) => ({
+      status: meta.status ?? 'completed',
+      messages: state.messages.map((message) =>
+        message.id === messageId
+          ? {
+              ...message,
+              content: meta.content !== undefined && !message.content ? meta.content : message.content,
+              toolCalls: meta.toolCalls ?? message.toolCalls,
+              references: meta.references ?? message.references,
+              runId: meta.runId ?? message.runId,
+            }
+          : message,
+      ),
     })),
   addProposal: (proposal) => {
     const full: AgentProposal = { ...proposal, status: 'pending' }

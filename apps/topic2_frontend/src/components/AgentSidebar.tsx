@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { AgentChatResponse } from '../api/types'
-import { agentApi } from '../api/agent'
+import { agentApi, type AgentChatPayload } from '../api/agent'
 import { buildAgentSystemPrefix, formatTaskContextLine } from '../lib/context'
 import { agentStatusLabel } from '../lib/format'
 import { applyProposalChanges } from '../lib/proposals'
@@ -56,6 +56,9 @@ export function AgentSidebar() {
     setExpanded,
     addUserMessage,
     addAssistantMessage,
+    startAssistantMessage,
+    appendAssistantContent,
+    finishAssistantMessage,
     resolveProposal,
   } = useAgentStore()
 
@@ -130,24 +133,57 @@ export function AgentSidebar() {
           session = created.session_id
           setSession(session)
         }
-        setStatus('calling_tool')
-        const response = await agentApi.chat({
+        const payload: AgentChatPayload = {
           session_id: session,
           message: `${prefix}\n\n用户：${text}`,
           mode: 'agent',
-          stream: false,
-        })
-        // Mock 降级回复（LLM 未配置时）必须显示为降级，而不是"已完成"。
-        if (isDegradedReply(response)) {
-          setDegraded(true)
-          setStatus('degraded')
-        } else {
-          setStatus(inferAgentStatus(response))
+          stream: true,
         }
-        addAssistantMessage(response.assistant_message, {
-          toolCalls: response.tool_calls ?? [],
-          references: collectReferences(response),
-        })
+        // 流式优先：delta 增量渲染 + 事件状态；流式不可用时回退普通 /chat。
+        const messageId = startAssistantMessage()
+        let streamFailed = false
+        await agentApi.streamChat(
+          payload,
+          {
+            onEvent: (event) => {
+              if (event.type === 'delta' && typeof event.content === 'string') {
+                appendAssistantContent(messageId, event.content)
+                setStatus('thinking')
+              } else if (event.type === 'tool_call' || event.event_type === 'tool_call_started') {
+                setStatus('calling_tool')
+              } else if (event.type === 'progress') {
+                setStatus('waiting_backend')
+              } else if (event.type === 'error') {
+                streamFailed = true
+                setStatus('error')
+                setLastError(String(event.summary ?? event.content ?? 'Agent 执行错误'))
+              }
+            },
+            onDone: () => {
+              setStatus('completed')
+            },
+            onError: (error) => {
+              streamFailed = true
+              setLastError(error)
+            },
+          },
+          180_000,
+        )
+        if (streamFailed) {
+          // 流式中断：回退普通请求补全当前消息
+          const response = await agentApi.chat({ ...payload, stream: false })
+          if (isDegradedReply(response)) {
+            setDegraded(true)
+            setStatus('degraded')
+          } else {
+            setStatus(inferAgentStatus(response))
+          }
+          finishAssistantMessage(messageId, {
+            content: response.assistant_message,
+            toolCalls: response.tool_calls ?? [],
+            references: collectReferences(response),
+          })
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : '未知错误'
         setDegraded(true)
@@ -170,6 +206,9 @@ export function AgentSidebar() {
       setSession,
       setStatus,
       setDegraded,
+      startAssistantMessage,
+      appendAssistantContent,
+      finishAssistantMessage,
       addAssistantMessage,
     ],
   )

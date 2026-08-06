@@ -19,6 +19,26 @@ export interface AgentChatPayload {
   stream: boolean
 }
 
+/** /chat/stream_ndjson 统一事件（normalize 后由后端保证形状）。 */
+export interface StreamChatEvent {
+  type: string
+  event_type?: string
+  event_id?: string
+  sequence?: number
+  stage?: string
+  status?: string
+  title?: string
+  summary?: string
+  content?: string
+  [key: string]: unknown
+}
+
+export interface StreamChatHandlers {
+  onEvent: (event: StreamChatEvent) => void
+  onDone: () => void
+  onError: (error: string) => void
+}
+
 export interface LlmConfig {
   provider: string | null
   model: string | null
@@ -206,6 +226,77 @@ export const agentApi = {
 
   chat(payload: AgentChatPayload): Promise<AgentChatResponse> {
     return request(config.agentApiUrl, 'POST', '/chat', payload, { timeoutMs: 120_000 })
+  },
+
+  /** NDJSON 流式聊天：逐行消费统一事件（delta/thinking_status/tool/progress/done）。 */
+  async streamChat(
+    payload: AgentChatPayload,
+    handlers: StreamChatHandlers,
+    timeoutMs = 120_000,
+  ): Promise<void> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const response = await fetch(`${config.agentApiUrl}/chat/stream_ndjson`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, stream: true }),
+        signal: controller.signal,
+      })
+      if (!response.ok) {
+        let detail = `HTTP ${response.status}`
+        try {
+          const body = (await response.json()) as { detail?: { message?: string } }
+          if (body.detail?.message) detail = body.detail.message
+        } catch {
+          /* 非 JSON 错误体，保留状态码 */
+        }
+        throw new Error(detail)
+      }
+      const reader = response.body?.getReader()
+      if (!reader) throw new Error('stream body unavailable')
+      const decoder = new TextDecoder()
+      let buffer = ''
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed) continue
+          let event: StreamChatEvent
+          try {
+            event = JSON.parse(trimmed) as StreamChatEvent
+          } catch {
+            continue
+          }
+          if (event.type === 'done') {
+            handlers.onDone()
+            return
+          }
+          handlers.onEvent(event)
+        }
+      }
+      if (buffer.trim()) {
+        try {
+          const event = JSON.parse(buffer.trim()) as StreamChatEvent
+          if (event.type === 'done') {
+            handlers.onDone()
+            return
+          }
+          handlers.onEvent(event)
+        } catch {
+          /* 尾部残片忽略 */
+        }
+      }
+      handlers.onDone()
+    } catch (error) {
+      handlers.onError(error instanceof Error ? error.message : '流式请求失败')
+    } finally {
+      clearTimeout(timer)
+    }
   },
 
   listEquipmentProfiles(): Promise<EquipmentProfileBase[]> {
