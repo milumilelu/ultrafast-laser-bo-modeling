@@ -211,7 +211,7 @@ export function TaskPage() {
               ))}
             </select>
             <div className="card-sub" style={{ marginBottom: 0, marginTop: 6 }}>
-              当前 Topic2 数据库包含真实加工数据（AlSiC/CFRP/SiC/ZrO2/金刚石，共 540 条）与验收夹具数据。
+              当前 Topic2 数据库包含真实加工数据（SiCp/Al/CFRP/SiC/ZrO2/金刚石，共 540 条）与验收夹具数据。
             </div>
           </div>
 

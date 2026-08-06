@@ -48,7 +48,7 @@ def test_identical_parameter_combinations_share_combination_id() -> None:
 def test_build_records_covers_all_real_materials() -> None:
     records = build_records()
     materials = {r["scope"]["material"] for r in records}
-    assert {"AlSiC", "CFRP", "SiC", "ZrO2", "Diamond"}.issubset(materials)
+    assert {"SiCp/Al", "CFRP", "SiC", "ZrO2", "Diamond"}.issubset(materials)
     assert len(records) >= 500
 
 

@@ -1,4 +1,4 @@
-"""真实加工数据导入：根目录 AlSiC/CFRP/SiC/ZrO2 CSV + 金刚石实验结果.xlsx → Topic2 实验库。
+"""真实加工数据导入：根目录 SiCp/Al/CFRP/SiC/ZrO2 CSV + 金刚石实验结果.xlsx → Topic2 实验库。
 
 映射规则（透明、不伪造）：
 - equipment_id 使用统一标记 "EQ-REAL"（真实数据无设备档案，字段为数据来源标记）
@@ -28,7 +28,7 @@ GEOMETRY_TYPE = "rectangular_groove"
 DATA_ORIGIN = "real_machining_data"
 
 CSV_SOURCES: dict[str, Path] = {
-    "AlSiC": ROOT / "AlSiC.csv",
+    "SiCp/Al": ROOT / "SiCpAl.csv",
     "CFRP": ROOT / "CFRP.csv",
     "SiC": ROOT / "SiC.csv",
     "ZrO2": ROOT / "ZrO2.csv",

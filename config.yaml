@@ -1,5 +1,5 @@
 input_files:
-  AlSiC: AlSiC.csv
+  "SiCp/Al": SiCpAl.csv
   CFRP: CFRP.csv
   SiC: SiC.csv
   ZrO2: ZrO2.csv

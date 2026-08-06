@@ -9,7 +9,7 @@ export interface LabeledOption {
 }
 
 export const MATERIAL_LABELS: Record<string, string> = {
-  AlSiC: '铝碳化硅 AlSiC',
+  'SiCp/Al': '铝碳化硅 SiCp/Al',
   CFRP: '碳纤维复合材料 CFRP',
   Diamond: '金刚石 Diamond',
   FusedSilica: '熔融石英 FusedSilica',
