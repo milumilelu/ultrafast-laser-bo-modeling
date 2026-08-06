@@ -40,7 +40,7 @@ Z = 1.96
 # 不等价于"同义"——strict 指标仍为主，hierarchy 指标只报告宽容视角。
 MATERIAL_HIERARCHY: dict[str, tuple[str, ...]] = {
     "GlassCeramic": ("Glass",),            # 微晶玻璃 ⊂ 玻璃族
-    "AlSiC": ("Aluminum", "SiC"),          # AlSiC 复合材料 → 组成相
+    "SiCp/Al": ("Aluminum", "SiC"),        # SiCp/Al 复合材料 → 组成相（Al 基体 + SiC 颗粒）
     "TBC": ("ZrO2",),                      # TBC 涂层系统 → 常见陶瓷组成（非必然，按论文证据）
     "FusedSilica": ("Glass",),             # 熔石英 ⊂ 玻璃族（弱）
 }

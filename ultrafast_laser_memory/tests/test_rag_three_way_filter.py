@@ -143,7 +143,7 @@ def test_relaxed_three_way_stats() -> None:
         _hit({"material": "CFRP"}),
         _hit({"material": "Diamond"}),
         _hit({"laser_type": "fs"}),
-        _hit({"material": "AlSiC", "laser_type": "fs"}),
+        _hit({"material": "SiCp/Al", "laser_type": "fs"}),
     ]
     stats = _three_way_stats(hits, {"material": "CFRP"})
     assert stats == {"known_match": 1, "unknown": 1, "known_mismatch": 2, "no_filter": 0}

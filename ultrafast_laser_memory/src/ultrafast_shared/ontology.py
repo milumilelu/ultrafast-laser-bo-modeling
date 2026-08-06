@@ -15,7 +15,6 @@ import re
 from typing import Any
 
 CANONICAL_MATERIALS = (
-    "AlSiC",
     "Aluminum",
     "CFRP",
     "Copper",
@@ -27,6 +26,7 @@ CANONICAL_MATERIALS = (
     "NickelSuperalloy",
     "Sapphire",
     "SiC",
+    "SiCp/Al",
     "Silicon",
     "Steel",
     "TBC",
@@ -64,7 +64,22 @@ CANONICAL_TARGETS = (
 )
 
 MATERIAL_ALIASES: dict[str, tuple[str, ...]] = {
-    "AlSiC": ("alsic", "al sic", "aluminium silicon carbide", "aluminum silicon carbide", "铝碳化硅", "铝碳化硅复合材料"),
+    "SiCp/Al": (
+        "alsic",
+        "al sic",
+        "al-sic",
+        "sicp/al",
+        "sicp al",
+        "sic particle reinforced aluminum",
+        "sic particle reinforced aluminium",
+        "sic reinforced aluminum",
+        "aluminium silicon carbide",
+        "aluminum silicon carbide",
+        "铝碳化硅",
+        "铝碳化硅复合材料",
+        "碳化硅颗粒增强铝基复合材料",
+        "碳化硅颗粒增强铝",
+    ),
     "Aluminum": (
         "aluminum",
         "aluminium",

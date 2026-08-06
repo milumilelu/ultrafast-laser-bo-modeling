@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `nickel_superalloy` | NickelSuperalloy | 31 | ✓ 镍基高温合金（IN792/CMSX4/René N5/DD6/DZ125/Inconel718 等牌号已标） |
 | `TBC_YSZ` | TBC / ZrO2 | 21 | ✓ TBC=陶瓷热障涂层系统（hierarchy TBC⊃ZrO2）；ZrO2=氧化锆 |
-| `AlSiC` | AlSiC | **2** | ✓ 铝基碳化硅（铝基体+SiC 增强，hierarchy AlSiC⊃{Al,SiC}）；**缺口见 §3** |
+| `SiCp/Al` | SiCp/Al | **2** | ✓ 铝基碳化硅（铝基体+SiC 增强，hierarchy SiCp/Al⊃{Al,SiC}）；**缺口见 §3** |
 | `CFRP_T300` | CFRP | 24 | ✓ 树脂基碳纤维；**牌号 T300 未标出，缺口见 §3** |
 | `diamond` | Diamond | 24 | ✓ |
 | `SiC` | SiC | 9 | ✓（4H-SiC/碳化硅陶瓷） |
@@ -40,10 +40,10 @@
 ## 3. 缺口与待办
 
 ### 3.1 语料缺口（P0 影响场景 2）
-任务场景 2 核心方向「**高体份 AlSiC 铝基碳化硅 + 激光表面微结构 + 胶接增强**」
-当前 gold 仅 2 篇 AlSiC 且**均非激光加工**（AFSD 固态增材、泡沫碰撞吸能）。
+任务场景 2 核心方向「**高体份 SiCp/Al 铝基碳化硅 + 激光表面微结构 + 胶接增强**」
+当前 gold 仅 2 篇 SiCp/Al 且**均非激光加工**（AFSD 固态增材、泡沫碰撞吸能）。
 即：语料中该方向激光织构论文基本缺失 → 需按任务检索式补充
-`("AlSiC" OR "aluminum silicon carbide") AND ("femtosecond laser" OR "laser texturing") AND "adhesive bonding"`
+`("SiCp/Al" OR "aluminum silicon carbide") AND ("femtosecond laser" OR "laser texturing") AND "adhesive bonding"`
 （建议至少 5~10 篇入语料后重新标注）。
 
 ### 3.2 CFRP 牌号标注遗漏
@@ -59,5 +59,5 @@
 ## 4. 结论
 
 - 三个澄清的材料定义与当前 canonical/gold 语义**一致**：
-  AlSiC=铝基碳化硅（hierarchy 组成 Al+SiC）、ZrO2=氧化锆（TBC 组成相）、CFRP=树脂基碳纤维。
-- 主要问题不在语义映射，而在**语料覆盖**（AlSiC 激光方向缺失）与**牌号标注遗漏**（CFRP T300）。
+  SiCp/Al=铝基碳化硅（hierarchy 组成 Al+SiC）、ZrO2=氧化锆（TBC 组成相）、CFRP=树脂基碳纤维。
+- 主要问题不在语义映射，而在**语料覆盖**（SiCp/Al 激光方向缺失）与**牌号标注遗漏**（CFRP T300）。

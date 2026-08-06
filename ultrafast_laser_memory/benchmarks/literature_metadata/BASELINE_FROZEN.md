@@ -1,8 +1,11 @@
-# Frozen Baseline（2026-08-05）
+# Frozen Baseline（2026-08-05，2026-08-06 修订）
 
-- git commit: `0973501`（feat(benchmark): complete corpus annotation - gold 203 papers）
-- gold SHA256: `7ACC67C5C2BDD8D1B01F6811F4F94146257A71FD0945EEDCA7E2E94D556EEFEF`
+- git commit（首版冻结）: `0973501`（feat(benchmark): complete corpus annotation - gold 203 papers）
+- 2026-08-06 canonical 重命名：`AlSiC` → `SiCp/Al`（碳化硅颗粒增强铝基复合材料标准写法；
+  语义等价，仅标识符规范化；`alsic` 等别名保留兼容旧数据/旧文本）
+- gold SHA256（重命名后）: `D5A1683FDCBA26760E238616CAD9C0A1FDAE736335374B450CEE0EF205A64E06`
 - 文件: `gold/annotations.jsonl`（203 篇，schema 0 errors）
+- 首版冻结 SHA256（重命名前）: `7ACC67C5C2BDD8D1B01F6811F4F94146257A71FD0945EEDCA7E2E94D556EEFEF`
 
 ## 定位声明（2026-08-06 修订）
 

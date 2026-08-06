@@ -54,7 +54,7 @@ evaluate_extraction.py 计算指标
 
 ### Canonical id（材料）
 
-`AlSiC` `CFRP` `Diamond` `FusedSilica` `SiC` `Ti6Al4V` `ZrO2` `NickelSuperalloy`
+`SiCp/Al` `CFRP` `Diamond` `FusedSilica` `SiC` `Ti6Al4V` `ZrO2` `NickelSuperalloy`
 `TBC` `Glass` `Silicon` `Copper` `Steel` `Aluminum` `Epoxy` `Sapphire`（见
 `ultrafast_shared/ontology.py` 的扩充别名表）
 
@@ -69,7 +69,7 @@ evaluate_extraction.py 计算指标
 ## Gold 标注政策（2026-08-06）
 
 1. `primary_material` 取**最具体 canonical**：复合物优先于组成相
-   （`AlSiC` 而非 `Aluminum+SiC`；`GlassCeramic` 而非 `Glass`；`TBC` 优先于 `ZrO2`）。
+   （`SiCp/Al` 而非 `Aluminum+SiC`；`GlassCeramic` 而非 `Glass`；`TBC` 优先于 `ZrO2`）。
 2. 基体/涂层/增强相/对比材料/工具材料用 `material_mentions[].role` 表达，
    不并入 primary_material（除非论文主对象即涂层系统本身，如 TBC 钻孔论文）。
 3. 非激光论文 / 无法判定 → 字段留空（abstain），禁止猜测。

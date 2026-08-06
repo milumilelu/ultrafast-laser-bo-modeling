@@ -17,7 +17,7 @@ def _compiled(expression: str) -> re.Pattern[str]:
 
 # ---- 材料候选模式（长/特异优先，SiC 先于 Si、TBC 先于 Glass）----
 MATERIAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("AlSiC", _compiled(r"\bAl[- ]?SiC\b|al(?:uminium|uminum) silicon carbide|铝碳化硅")),
+    ("SiCp/Al", _compiled(r"\bAl[- ]?SiC\b|al(?:uminium|uminum) silicon carbide|sicp[/ ]al|sic particle reinforced al(?:uminium|uminum)|铝碳化硅|碳化硅颗粒增强铝")),
     ("Aluminum", _compiled(r"\bal[- ]?\d{4}\b|\baluminum\b|\baluminium\b|aluminum alloy|aluminium alloy|铝合金|\bal\b")),
     ("CFRP", _compiled(r"\bT300\b|\bCFRP\b|carbon fib(?:er|re) reinforced|碳纤维增强|碳纤维复合|碳纤维")),
     ("Copper", _compiled(r"\bcopper\b|\bCu\b|无氧铜")),
