@@ -154,20 +154,24 @@ def run_llm_role_extraction(
     process_candidates: list[ProcessMention],
     timeout_seconds: int = 90,
     max_attempts: int = 3,
+    temperature: float | None = None,
 ) -> tuple[dict[str, Any], dict[str, int], str]:
     """调用 LLM 裁决角色与字段。
 
     返回 (payload, usage, error_info)：
-    - payload: 解析成功的 JSON 对象；失败为 {}
-    - usage: OpenAI 响应的 token usage（无则 {}）
-    - error_info: 最后一次失败原因（异常类型 或 "unparseable response"）
+    - payload: 通过严格响应校验的 JSON 对象；失败为 {}
+    - usage: 所有尝试的 token usage 累计（重试不低估成本）
+    - error_info: 最后一次失败原因（异常类型 / unparseable / 校验失败详情）
 
-    瞬时失败（限流/超时/输出截断）自动重试 max_attempts 次（指数退避）；
+    瞬时失败（限流/超时/输出截断/契约违反）自动重试 max_attempts 次（指数退避）；
     重试耗尽后 abstain（允许 unknown，禁止猜），绝不使用 mock。
     """
     prompt = _build_input(paper_title, sections, material_candidates, process_candidates)
     last_error = ""
-    usage: dict[str, int] = {}
+    usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    chat_kwargs: dict[str, Any] = {"timeout_seconds": timeout_seconds}
+    if temperature is not None:
+        chat_kwargs["temperature"] = temperature
     for attempt in range(max_attempts):
         try:
             response = client.chat(
@@ -175,25 +179,101 @@ def run_llm_role_extraction(
                     {"role": "system", "content": ROLE_PROMPT},
                     {"role": "user", "content": prompt},
                 ],
-                timeout_seconds=timeout_seconds,
+                **chat_kwargs,
             )
             content = (response or {}).get("content") or ""
             raw = (response or {}).get("raw") or {}
             if isinstance(raw.get("usage"), dict):
-                usage = {
-                    key: int(raw["usage"][key])
-                    for key in ("prompt_tokens", "completion_tokens", "total_tokens")
-                    if isinstance(raw["usage"].get(key), (int, float))
-                }
+                for key in usage:
+                    value = raw["usage"].get(key)
+                    if isinstance(value, (int, float)):
+                        usage[key] += int(value)
             payload = _parse_json_object(content)
             if isinstance(payload, dict):
-                return payload, usage, ""
-            last_error = "unparseable response"
+                validation_error = _validate_llm_payload(
+                    payload,
+                    n_materials=len(material_candidates),
+                    n_processes=len(process_candidates),
+                )
+                if validation_error is None:
+                    return payload, usage, ""
+                last_error = f"schema violation: {validation_error}"
+            else:
+                last_error = "unparseable response"
         except Exception as exc:  # noqa: BLE001 — 瞬时失败重试；耗尽后 abstain（允许 unknown，禁止猜）
             last_error = f"{type(exc).__name__}: {exc}"
         if attempt < max_attempts - 1:
             time.sleep(2 * (attempt + 1))
     return {}, usage, last_error
+
+
+LLM_RESPONSE_FIELDS = frozenset(
+    {"laser_type", "wavelength_nm", "pulse_width", "material_grade", "geometry", "material_roles", "process_roles"}
+)
+MATERIAL_ROLE_VALUES = frozenset(str(item.value) for item in MaterialRole)
+PROCESS_ROLE_VALUES = frozenset(str(item.value) for item in ProcessRole)
+LASER_TYPE_VALUES = frozenset({"fs", "ps", "ns", "uv", "unknown"})
+GEOMETRY_VALUES = frozenset(
+    {"lens", "circular_hole", "rectangular_groove", "single_line", "surface_texture",
+     "wafer", "plate", "sheet", "film", "custom", "unknown"}
+)
+
+
+def _validate_llm_payload(payload: dict[str, Any], *, n_materials: int, n_processes: int) -> str | None:
+    """严格响应契约校验；返回错误描述或 None（通过）。
+
+    - 顶层字段白名单（禁止未知键）
+    - 必需字段存在
+    - material_roles / process_roles：key 必须在候选索引范围，value 必须是合法 role 枚举
+    - laser_type / geometry：枚举白名单（unknown 允许）
+    - wavelength_nm：数字或 null；pulse_width：{value, unit} 形状或 null
+    - material_grade：dict[str, str]
+    """
+    unknown_keys = set(payload) - LLM_RESPONSE_FIELDS
+    if unknown_keys:
+        return f"unknown top-level keys: {sorted(unknown_keys)}"
+    for field in ("laser_type", "wavelength_nm", "pulse_width", "material_grade", "geometry", "material_roles", "process_roles"):
+        if field not in payload:
+            return f"missing required field: {field}"
+    if not isinstance(payload["material_roles"], dict):
+        return "material_roles must be an object"
+    if not isinstance(payload["process_roles"], dict):
+        return "process_roles must be an object"
+    for key, value in payload["material_roles"].items():
+        if not re.fullmatch(r"\d+", str(key)):
+            return f"material_roles key out of range: {key!r}"
+        if int(key) >= n_materials:
+            return f"material_roles key exceeds candidate count: {key}"
+        if str(value).strip().lower() not in MATERIAL_ROLE_VALUES:
+            return f"invalid material role value: {value!r}"
+    for key, value in payload["process_roles"].items():
+        if not re.fullmatch(r"M?\d+", str(key)):
+            return f"process_roles key out of range: {key!r}"
+        index = int(str(key).lstrip("M"))
+        if index >= n_processes:
+            return f"process_roles key exceeds candidate count: {key}"
+        if str(value).strip().lower() not in PROCESS_ROLE_VALUES:
+            return f"invalid process role value: {value!r}"
+    if str(payload["laser_type"]).strip().lower() not in LASER_TYPE_VALUES:
+        return f"invalid laser_type: {payload['laser_type']!r}"
+    wavelength = payload["wavelength_nm"]
+    if wavelength is not None and (not isinstance(wavelength, (int, float)) or isinstance(wavelength, bool)):
+        return f"wavelength_nm must be number or null: {wavelength!r}"
+    pulse = payload["pulse_width"]
+    if pulse is not None:
+        if not isinstance(pulse, dict) or "value" not in pulse or "unit" not in pulse:
+            return f"pulse_width must be {{value, unit}} or null: {pulse!r}"
+        try:
+            float(pulse["value"])
+        except (TypeError, ValueError):
+            return f"pulse_width.value must be numeric: {pulse!r}"
+        if str(pulse.get("unit", "")).lower() not in {"fs", "ps", "ns"}:
+            return f"pulse_width.unit must be fs/ps/ns: {pulse!r}"
+    if not isinstance(payload["material_grade"], dict):
+        return "material_grade must be an object"
+    if str(payload["geometry"]).strip().lower() not in GEOMETRY_VALUES:
+        return f"invalid geometry: {payload['geometry']!r}"
+    return None
 
 
 def _parse_json_object(content: str) -> dict[str, Any] | None:

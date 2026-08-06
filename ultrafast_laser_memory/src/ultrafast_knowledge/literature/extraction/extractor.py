@@ -55,6 +55,7 @@ def extract_paper_metadata(
     page_count: int | None = None,
     llm_client: Any | None = None,
     paper_title: str = "",
+    temperature: float | None = None,
 ) -> PaperMetadata:
     full_text = "\n\n".join((section.text or "") for section in sections)
     material_candidates = detect_material_candidates(sections)
@@ -88,6 +89,7 @@ def extract_paper_metadata(
             sections=section_dicts,
             material_candidates=material_candidates,
             process_candidates=process_candidates,
+            temperature=temperature,
         )
         if payload:
             apply_llm_roles(material_candidates, process_candidates, payload)

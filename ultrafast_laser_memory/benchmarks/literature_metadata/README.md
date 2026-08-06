@@ -66,6 +66,25 @@ evaluate_extraction.py 计算指标
 几何：`rectangular_groove` `circular_hole` `single_line` `surface_texture`
 `lens` `plate` `sheet` `wafer` `film` `custom`
 
+## Gold 标注政策（2026-08-06）
+
+1. `primary_material` 取**最具体 canonical**：复合物优先于组成相
+   （`AlSiC` 而非 `Aluminum+SiC`；`GlassCeramic` 而非 `Glass`；`TBC` 优先于 `ZrO2`）。
+2. 基体/涂层/增强相/对比材料/工具材料用 `material_mentions[].role` 表达，
+   不并入 primary_material（除非论文主对象即涂层系统本身，如 TBC 钻孔论文）。
+3. 非激光论文 / 无法判定 → 字段留空（abstain），禁止猜测。
+4. 无法解析为现有 canonical 的材料（hBN/Ge/SiOx/碲酸盐/聚氨酯/木材等）
+   → primary 留空并在 notes 说明（ontology-v2 候选）。
+5. 等级：当前为 **AI 策展 silver benchmark**（未见独立人工盲审前不得称人工 gold）；
+   盲审完成前，dev/test 划分与指标均视为开发期结果。
+
+## 数据划分（2026-08-06）
+
+- **dev**（`dev/`）：27 篇（pilot2 分层样本，raw baseline 已冻结）——仅用于管道调试与
+  prompt/策略迭代；其回归结果**不得**作为独立测试结论。
+- **test**（未查看）：gold 中除 dev 外的 176 篇；全量运行前不得用于任何调参。
+- **audit**（`audit/`）：40 篇独立人工盲审子集（固定 seed 分层抽取，见 `audit/audit_ids.txt`）。
+
 ## 指标（evaluate_extraction.py 输出，v2 方法学）
 
 | 指标 | 定义 |

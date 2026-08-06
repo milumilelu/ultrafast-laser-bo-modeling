@@ -171,9 +171,37 @@ def test_llm_invalid_role_falls_back_to_unknown() -> None:
     sections = [_section("s1", "abstract", "Diamond femtosecond laser micromachining of diamond.")]
     client = _FakeClient({"material_roles": {"0": "banana"}, "laser_type": "unknown"})
     metadata = extract_paper_metadata("paper-1", sections, llm_client=client, page_count=1)
+    assert metadata.extraction_status == "rule_only_abstained"
     assert metadata.primary_material == []
     assert metadata.material_mentions[0].role == MaterialRole.UNKNOWN
-    assert metadata.laser_type == ""
+    assert metadata.laser_type == "fs"
+    assert any("schema violation" in warning for warning in metadata.warnings)
+
+
+def test_llm_payload_missing_fields_abstains() -> None:
+    from ultrafast_knowledge.literature.extraction.semantic_roles import _validate_llm_payload
+
+    assert _validate_llm_payload({"foo": "bar"}, n_materials=1, n_processes=1) is not None
+    assert _validate_llm_payload(
+        {"material_roles": {"0": "primary_workpiece"}, "process_roles": {"M0": "primary_process"},
+         "laser_type": "fs", "wavelength_nm": 1030, "pulse_width": None, "material_grade": {}, "geometry": "unknown"},
+        n_materials=1, n_processes=1,
+    ) is None
+    assert _validate_llm_payload(
+        {"material_roles": {"7": "primary_workpiece"}, "process_roles": {},
+         "laser_type": "fs", "wavelength_nm": None, "pulse_width": None, "material_grade": {}, "geometry": "unknown"},
+        n_materials=2, n_processes=0,
+    ) is not None
+    assert _validate_llm_payload(
+        {"material_roles": {}, "process_roles": {}, "laser_type": "banana",
+         "wavelength_nm": None, "pulse_width": None, "material_grade": {}, "geometry": "unknown"},
+        n_materials=0, n_processes=0,
+    ) is not None
+    assert _validate_llm_payload(
+        {"material_roles": {}, "process_roles": {}, "laser_type": "fs",
+         "wavelength_nm": None, "pulse_width": {"value": 50}, "material_grade": {}, "geometry": "unknown"},
+        n_materials=0, n_processes=0,
+    ) is not None
 
 
 def test_llm_garbage_payload_abstains() -> None:
