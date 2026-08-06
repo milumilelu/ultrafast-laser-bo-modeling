@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 from ultrafast_knowledge.literature.extraction.registry import LASER_ALIASES, PROCESS_ALIASES
@@ -152,24 +153,47 @@ def run_llm_role_extraction(
     material_candidates: list[MaterialMention],
     process_candidates: list[ProcessMention],
     timeout_seconds: int = 90,
-) -> dict[str, Any]:
-    """调用 LLM 裁决角色与字段；解析失败时返回 {}（调用方按 abstain 处理）。"""
+    max_attempts: int = 3,
+) -> tuple[dict[str, Any], dict[str, int], str]:
+    """调用 LLM 裁决角色与字段。
+
+    返回 (payload, usage, error_info)：
+    - payload: 解析成功的 JSON 对象；失败为 {}
+    - usage: OpenAI 响应的 token usage（无则 {}）
+    - error_info: 最后一次失败原因（异常类型 或 "unparseable response"）
+
+    瞬时失败（限流/超时/输出截断）自动重试 max_attempts 次（指数退避）；
+    重试耗尽后 abstain（允许 unknown，禁止猜），绝不使用 mock。
+    """
     prompt = _build_input(paper_title, sections, material_candidates, process_candidates)
-    try:
-        response = client.chat(
-            [
-                {"role": "system", "content": ROLE_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-            timeout_seconds=timeout_seconds,
-        )
-        content = (response or {}).get("content") or ""
-    except Exception:  # noqa: BLE001 — LLM 调用失败按 abstain 处理（允许 unknown，禁止猜）
-        return {}
-    payload = _parse_json_object(content)
-    if not isinstance(payload, dict):
-        return {}
-    return payload
+    last_error = ""
+    usage: dict[str, int] = {}
+    for attempt in range(max_attempts):
+        try:
+            response = client.chat(
+                [
+                    {"role": "system", "content": ROLE_PROMPT},
+                    {"role": "user", "content": prompt},
+                ],
+                timeout_seconds=timeout_seconds,
+            )
+            content = (response or {}).get("content") or ""
+            raw = (response or {}).get("raw") or {}
+            if isinstance(raw.get("usage"), dict):
+                usage = {
+                    key: int(raw["usage"][key])
+                    for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                    if isinstance(raw["usage"].get(key), (int, float))
+                }
+            payload = _parse_json_object(content)
+            if isinstance(payload, dict):
+                return payload, usage, ""
+            last_error = "unparseable response"
+        except Exception as exc:  # noqa: BLE001 — 瞬时失败重试；耗尽后 abstain（允许 unknown，禁止猜）
+            last_error = f"{type(exc).__name__}: {exc}"
+        if attempt < max_attempts - 1:
+            time.sleep(2 * (attempt + 1))
+    return {}, usage, last_error
 
 
 def _parse_json_object(content: str) -> dict[str, Any] | None:

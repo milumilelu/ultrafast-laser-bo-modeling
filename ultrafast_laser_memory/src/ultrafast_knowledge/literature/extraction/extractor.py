@@ -82,7 +82,7 @@ def extract_paper_metadata(
         for section in sections
     ]
     if llm_client is not None:
-        payload = run_llm_role_extraction(
+        payload, usage, llm_error = run_llm_role_extraction(
             llm_client,
             paper_title=paper_title,
             sections=section_dicts,
@@ -109,8 +109,11 @@ def extract_paper_metadata(
             metadata.primary_material_grade = fields["material_grade"]
             metadata.geometry = fields["geometry"]
             metadata.extraction_status = ExtractionStatus.EXTRACTED_WITH_LLM.value
+            metadata.llm_usage = usage
         else:
-            metadata.warnings.append("LLM role extraction returned no usable payload; roles abstained as unknown")
+            metadata.warnings.append(
+                f"LLM role extraction failed after retries: {llm_error or 'no usable payload'}; roles abstained as unknown"
+            )
 
     return finalize(
         metadata,

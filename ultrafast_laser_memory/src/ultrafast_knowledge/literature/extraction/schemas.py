@@ -119,9 +119,10 @@ class PaperMetadata(BaseModel):
     geometry: str = ""
     material_mentions: list[MaterialMention] = Field(default_factory=list)
     process_mentions: list[ProcessMention] = Field(default_factory=list)
-    extraction_status: str = ExtractionStatus.RULE_ONLY_ABSTAINED.value
+    extraction_status: str = "rule_only_abstained"
     extractor_version: str = EXTRACTION_VERSION
     warnings: list[str] = Field(default_factory=list)
+    llm_usage: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("extraction_status", mode="before")
     @classmethod

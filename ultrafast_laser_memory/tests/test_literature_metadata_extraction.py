@@ -181,7 +181,7 @@ def test_llm_garbage_payload_abstains() -> None:
     client = _FakeClient("not json at all {broken")
     metadata = extract_paper_metadata("paper-1", sections, llm_client=client, page_count=1)
     assert metadata.extraction_status == "rule_only_abstained"
-    assert "no usable payload" in " ".join(metadata.warnings)
+    assert any("failed after retries" in warning for warning in metadata.warnings)
 
 
 def test_llm_comparison_role_excluded_from_primary() -> None:

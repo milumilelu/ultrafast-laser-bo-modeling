@@ -31,9 +31,15 @@ from typing import Any
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 BENCH_ROOT = Path(__file__).resolve().parents[1]
+AGENT_ROOT = BENCH_ROOT.parents[1]
 DEFAULT_GOLD = BENCH_ROOT / "gold" / "annotations.jsonl"
 DEFAULT_TEXTS = BENCH_ROOT / "work" / "texts"
 RUNS_DIR = BENCH_ROOT / "runs"
+
+import os
+
+if not os.environ.get("ULTRAFAST_MEMORY_ROOT"):
+    os.environ["ULTRAFAST_MEMORY_ROOT"] = str(AGENT_ROOT)
 
 STRATA_KEYS = (
     ("glass", lambda r: "Glass" in (r.get("primary_material") or [])),
@@ -130,6 +136,7 @@ def to_prediction_row(paper_id: str, title: str, metadata: Any) -> dict[str, Any
         "notes": "; ".join(data["warnings"]) if data["warnings"] else "",
         "extraction_status": data["extraction_status"],
         "extractor_version": data["extractor_version"],
+        "llm_usage": data.get("llm_usage") or {},
     }
 
 
@@ -228,6 +235,12 @@ def run(
         for row in predictions:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
+    usage_agg = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    for row in predictions:
+        usage = row.get("llm_usage") or {}
+        for key in usage_agg:
+            usage_agg[key] += int(usage.get(key) or 0)
+
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "gold_path": str(gold_path),
@@ -246,7 +259,7 @@ def run(
         "n_failed": len(failed),
         "parse_missing": parse_missing,
         "input_text_sha256": input_hashes,
-        "token_usage": usage,
+        "token_usage": usage_agg,
         "predictions_path": str(predictions_path),
     }
     if client is not None:

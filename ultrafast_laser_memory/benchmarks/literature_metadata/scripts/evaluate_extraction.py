@@ -150,8 +150,10 @@ def _ratio_metric(k: int, n: int) -> dict[str, Any]:
     return {"value": round(k / n, 4), "n": n, "ci": wilson_ci(k, n)}
 
 
-def compute_metrics(gold: list[dict[str, Any]], pred: list[dict[str, Any]]) -> dict[str, Any]:
+def compute_metrics(gold: list[dict[str, Any]], pred: list[dict[str, Any]], *, only_paired: bool = False) -> dict[str, Any]:
     pred_by_id = {record.get("paper_id"): record for record in pred}
+    if only_paired:
+        gold = [g for g in gold if g.get("paper_id") in pred_by_id]
     paired = [(g, pred_by_id.get(g.get("paper_id"), {})) for g in gold]
 
     tp = fp = fn = 0
@@ -296,6 +298,7 @@ def main() -> None:
     parser.add_argument("--pred", type=Path, help="predictions JSONL (same schema)")
     parser.add_argument("--schema-check", type=Path, help="validate a JSONL file only")
     parser.add_argument("--out", type=Path, default=None, help="write metrics JSON")
+    parser.add_argument("--only-paired", action="store_true", help="只评估 pred 中出现的论文（pilot 条件指标）")
     args = parser.parse_args()
     if args.schema_check:
         records = load_jsonl(args.schema_check)
@@ -317,7 +320,7 @@ def main() -> None:
             raise SystemExit("\n".join(pred_errors[:20]))
     else:
         pred = []
-    metrics = compute_metrics(gold, pred)
+    metrics = compute_metrics(gold, pred, only_paired=args.only_paired)
     print(_format_table(metrics))
     if args.out:
         args.out.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
