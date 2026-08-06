@@ -616,6 +616,18 @@ CREATE TABLE IF NOT EXISTS rag_ingestion_job (
     error_summary TEXT,
     config_json TEXT
 );
+CREATE TABLE IF NOT EXISTS scientific_analysis_job (
+    job_id TEXT PRIMARY KEY,
+    task_context_id TEXT,
+    status TEXT,
+    stage TEXT,
+    progress_json TEXT,
+    detail_json TEXT,
+    result_json TEXT,
+    error TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS rag_query_trace (
     query_id TEXT PRIMARY KEY,
     session_id TEXT,
