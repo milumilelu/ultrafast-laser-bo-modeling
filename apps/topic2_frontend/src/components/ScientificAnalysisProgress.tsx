@@ -79,11 +79,17 @@ export function ScientificAnalysisProgress() {
           window.setTimeout(poll, 2000)
         }
       } catch {
-        // 轮询失败不停止：重试（最多 3 次后暂停并提示），避免界面卡在旧状态
+        // 轮询失败不停止：重试（3 次后提示并暂停 10s 自动恢复轮询，
+        // 服务恢复后进度自动续上，避免界面永久卡在错误态）
         if (cancelled) return
         failures += 1
         if (failures >= 3) {
-          setAnalysisJob({ ...analysisJob, error: '分析任务状态查询失败（服务可能已重启）——请重新运行工艺任务分析。' }, false)
+          setAnalysisJob(
+            { ...analysisJob, error: '分析任务状态查询失败（服务可能已重启）——正在自动重试……' },
+            false,
+          )
+          failures = 0
+          window.setTimeout(poll, 10_000)
           return
         }
         window.setTimeout(poll, 2000)
