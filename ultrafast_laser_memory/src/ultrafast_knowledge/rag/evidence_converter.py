@@ -28,6 +28,13 @@ PARAMETER_MAPPING = {
     "passes": ("passes", 1.0),
 }
 
+# Topic2 Evidence 契约只接受 5 个核心工艺参数（与实验库列一致）。
+# RAG 检索到的其他参数（如 laser_power_W）不进入 Evidence[]，
+# 避免 E2P 编译阶段契约拒绝（extra/unsupported parameter）。
+TOPIC2_CORE_PARAMETERS = frozenset(
+    {"pulse_width_ps", "frequency_kHz", "hatch_spacing_um", "passes", "scan_speed_mm_s"}
+)
+
 SUPPORTED_TARGETS = {"depth_um", "roughness_um"}
 
 # 工艺参数导向的检索词：没有这些词时，"CFRP depth" 会命中土木工程 CFRP
@@ -60,8 +67,13 @@ def rag_evidence_to_topic2(
     query: str | None = None,
     top_k: int = 20,
     include_unreviewed_candidates: bool = False,
+    auto_approve: bool = False,
 ) -> dict[str, Any]:
-    """按任务 scope 检索 RAG，抽取参数观测并生成待审核 Evidence[]。"""
+    """按任务 scope 检索 RAG，抽取参数观测并生成待审核 Evidence[]。
+
+    auto_approve=True 为流程验证期约定：所有 RAG 候选标记 approved 直接进入
+    E2P/BO（绕过审核）；生产与真实治理流程必须保持 False。
+    """
     material = task_scope.get("material")
     target = task_scope.get("target")
     if target not in SUPPORTED_TARGETS:
@@ -135,6 +147,10 @@ def rag_evidence_to_topic2(
     for topic2_parameter, bucket in extraction.items():
         if not bucket["values"]:
             continue
+        if topic2_parameter not in TOPIC2_CORE_PARAMETERS:
+            # 非核心参数（如 laser_power_W）不在 Topic2 Evidence 契约内，
+            # 不生成候选，避免 E2P 编译阶段契约拒绝。
+            continue
         lower, upper = min(bucket["values"]), max(bucket["values"])
         derived_single = False
         if lower == upper:
@@ -169,9 +185,10 @@ def rag_evidence_to_topic2(
                     "source_id": paper,
                     "review_id": None,
                 },
-                # 转换器只产 candidate。即使来源 chunk 已审核，聚合/单位换算/
+                # 转换器默认只产 candidate。即使来源 chunk 已审核，聚合/单位换算/
                 # 单点扩区间均形成了新 claim，不能继承来源的 approval。
-                "review_status": "pending",
+                # auto_approve=True 为流程验证期约定：全部标记 approved 放行。
+                "review_status": "approved" if auto_approve else "pending",
                 "version": "1",
             }
         )
@@ -182,6 +199,7 @@ def rag_evidence_to_topic2(
         "reviewed_hits": len(reviewed_hits),
         "unreviewed_hits_used": len(unreviewed_hits),
         "evidence_status": pack.get("evidence_status"),
+        "auto_approved": bool(auto_approve),
         "waterfall": pack.get("retrieval_metadata", {}).get("evidence_waterfall", {}),
     }
 

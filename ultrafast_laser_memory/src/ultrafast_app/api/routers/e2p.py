@@ -15,6 +15,9 @@ class EvidenceCandidatesRequest(BaseModel):
     query: str | None = None
     top_k: int = Field(default=8, ge=1, le=20)
     include_unreviewed_candidates: bool = False
+    # 流程验证期约定：True 时 RAG 候选全部标记 approved（审核放行）。
+    # 生产/真实治理流程必须保持 False（candidate 需人工/流程审核后进入 E2P）。
+    auto_approve: bool = False
 
 
 @router.post("/evidence-candidates")
@@ -28,6 +31,7 @@ def evidence_candidates(request: EvidenceCandidatesRequest) -> dict:
             query=request.query,
             top_k=request.top_k,
             include_unreviewed_candidates=request.include_unreviewed_candidates,
+            auto_approve=request.auto_approve,
         )
     except ValueError as exc:
         raise HTTPException(400, detail={"code": "invalid_request", "message": str(exc)}) from exc
