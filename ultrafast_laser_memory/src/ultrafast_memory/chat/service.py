@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from queue import Empty, Queue
 from threading import Thread
@@ -36,11 +37,49 @@ from ultrafast_memory.llm.factory import create_llm_client
 STREAM_HEARTBEAT_SECONDS = 3.0
 
 
+def _assistant_metadata(request: ChatRequest, base: dict[str, Any] | None = None) -> dict[str, Any]:
+    """assistant 消息元数据：统一携带 client_message_id（幂等键）。"""
+    metadata = dict(base or {})
+    if request.client_message_id:
+        metadata["client_message_id"] = request.client_message_id
+    return metadata
+
+
+def _idempotent_response(session_id: str, message: dict[str, Any]) -> ChatResponse:
+    """幂等命中：返回已执行过的 assistant 消息，不再触发新 execution。"""
+    metadata = json.loads(message.get("metadata_json") or "{}")
+    return ChatResponse(
+        session_id=session_id,
+        assistant_message=message["content"],
+        tool_calls=metadata.get("tool_calls") or [],
+        execution_trace=[
+            {
+                "step": "idempotent_hit",
+                "status": "completed",
+                "client_message_id": metadata.get("client_message_id"),
+            }
+        ],
+        current_stage="completed",
+        current_stage_code="idempotent_hit",
+        completed_stages=["idempotent_hit"],
+    )
+
+
 def handle_chat(
     request: ChatRequest,
     event_sink: Callable[[dict[str, Any]], None] | None = None,
 ) -> ChatResponse:
     session_id = _ensure_session(request)
+    # P0 幂等：同一 client_message_id 已执行过 → 返回已有结果，不重复执行
+    # （stream 中断后前端 fallback 不会触发第二次 scientific execution）。
+    if request.client_message_id:
+        from ultrafast_memory.chat.session_store import (
+            find_assistant_message_by_client_id,
+        )
+
+        existing = find_assistant_message_by_client_id(session_id, request.client_message_id)
+        if existing is not None:
+            return _idempotent_response(session_id, existing)
     agent_message = request.message
     routing_message = request.message
     document_context: dict[str, Any] | None = None
@@ -66,7 +105,7 @@ def handle_chat(
 
     mode_command = _handle_display_mode_command(request.message, session_id)
     if mode_command:
-        _safe_save_message(session_id, "assistant", mode_command["assistant_message"], {"display_mode": mode_command.get("display_mode")})
+        _safe_save_message(session_id, "assistant", mode_command["assistant_message"], _assistant_metadata(request, {"display_mode": mode_command.get("display_mode")}))
         return EventStateProjector.project_command(
             session_id=session_id,
             assistant_message=mode_command["assistant_message"],
@@ -79,7 +118,7 @@ def handle_chat(
 
     bootstrap_command = _handle_bootstrap_chat_command(request.message, session_id, state)
     if bootstrap_command:
-        _safe_save_message(session_id, "assistant", bootstrap_command["assistant_message"], {"knowledge_bootstrap": bootstrap_command.get("knowledge_bootstrap")})
+        _safe_save_message(session_id, "assistant", bootstrap_command["assistant_message"], _assistant_metadata(request, {"knowledge_bootstrap": bootstrap_command.get("knowledge_bootstrap")}))
         return EventStateProjector.project_command(
             session_id=session_id,
             assistant_message=bootstrap_command["assistant_message"],
@@ -96,7 +135,7 @@ def handle_chat(
 
     permission_result = _handle_bootstrap_permission_reply(request.message, session_id, state)
     if permission_result:
-        _safe_save_message(session_id, "assistant", permission_result["assistant_message"], {"knowledge_bootstrap": permission_result.get("knowledge_bootstrap")})
+        _safe_save_message(session_id, "assistant", permission_result["assistant_message"], _assistant_metadata(request, {"knowledge_bootstrap": permission_result.get("knowledge_bootstrap")}))
         return EventStateProjector.project_command(
             session_id=session_id,
             assistant_message=permission_result["assistant_message"],
@@ -113,7 +152,7 @@ def handle_chat(
 
     continuation_guard = _handle_review_guard(request.message, session_id, state)
     if continuation_guard:
-        _safe_save_message(session_id, "assistant", continuation_guard["assistant_message"], {"knowledge_bootstrap": continuation_guard.get("knowledge_bootstrap")})
+        _safe_save_message(session_id, "assistant", continuation_guard["assistant_message"], _assistant_metadata(request, {"knowledge_bootstrap": continuation_guard.get("knowledge_bootstrap")}))
         return EventStateProjector.project_command(
             session_id=session_id,
             assistant_message=continuation_guard["assistant_message"],
@@ -157,7 +196,7 @@ def handle_chat(
             "confidence": route_plan.confidence,
             "reason": route_plan.reason,
         })
-    except Exception:  # noqa: BLE001 - audit persistence cannot block foreground
+    except Exception:  # noqa: BLE001, S110 - audit persistence cannot block foreground
         pass
     audit_trace = [{
         "step": "rule_skill_hints",
@@ -184,13 +223,16 @@ def handle_chat(
         "tool_call_count": len(agent_result["tool_calls"]),
     })
     assistant_content = agent_result["content"]
-    _safe_save_message(session_id, "assistant", assistant_content, {
-        "selected_skill": selected_skill,
-        "active_skills": agent_result["active_skills"],
-        "suggested_skills": suggested_skills,
-        "route_plan": route_plan.model_dump(mode="json"),
-        "tool_calls": agent_result["tool_calls"],
-    })
+    _safe_save_message(session_id, "assistant", assistant_content, _assistant_metadata(
+        request,
+        {
+            "selected_skill": selected_skill,
+            "active_skills": agent_result["active_skills"],
+            "suggested_skills": suggested_skills,
+            "route_plan": route_plan.model_dump(mode="json"),
+            "tool_calls": agent_result["tool_calls"],
+        },
+    ))
     return EventStateProjector.project_turn(
         session_id=session_id,
         assistant_message=assistant_content,

@@ -97,6 +97,29 @@ def list_messages(session_id: str) -> list[dict[str, Any]]:
     return [_message_view(dict(row)) for row in rows]
 
 
+def find_assistant_message_by_client_id(
+    session_id: str, client_message_id: str
+) -> dict[str, Any] | None:
+    """幂等查询：session + client_message_id 已产生 assistant 回复则返回。
+
+    使用 metadata_json 内的 client_message_id（无表迁移）；json_extract
+    SQLite 默认编译可用。命中说明该请求已执行过，调用方应直接返回结果。
+    """
+    init_database()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM chat_message
+            WHERE session_id = ? AND role = 'assistant'
+              AND json_extract(metadata_json, '$.client_message_id') = ?
+            ORDER BY created_at ASC
+            LIMIT 1
+            """,
+            (session_id, client_message_id),
+        ).fetchone()
+    return dict(row) if row else None
+
+
 def save_skill_trace(session_id: str, message_id: str, route: dict[str, Any]) -> dict[str, Any]:
     init_database()
     now = utc_now_iso()

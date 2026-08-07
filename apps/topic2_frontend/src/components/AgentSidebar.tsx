@@ -133,11 +133,15 @@ export function AgentSidebar() {
           session = created.session_id
           setSession(session)
         }
+        // 幂等键：stream 中断 fallback 时复用同一 client_message_id，
+        // 后端检测到已执行则返回原结果，绝不重复执行 scientific workflow。
+        const clientMessageId = crypto.randomUUID()
         const payload: AgentChatPayload = {
           session_id: session,
           message: `${prefix}\n\n用户：${text}`,
           mode: 'agent',
           stream: true,
+          client_message_id: clientMessageId,
         }
         // 流式优先：delta 增量渲染 + 事件状态；流式不可用时回退普通 /chat。
         const messageId = startAssistantMessage()

@@ -24,6 +24,9 @@ class ChatRequest(BaseModel):
     message: str
     mode: str = "agent"
     stream: bool = False
+    # 幂等键（P0）：同一 client_message_id 已执行过 → 后端返回已有结果，
+    # 不重复执行 scientific workflow（stream 中断 fallback 不产生 Run B）。
+    client_message_id: str | None = None
 
 
 class ChatResponse(BaseModel):

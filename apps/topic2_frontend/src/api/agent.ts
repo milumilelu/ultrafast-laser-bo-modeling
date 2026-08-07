@@ -17,6 +17,8 @@ export interface AgentChatPayload {
   message: string
   mode: string
   stream: boolean
+  /** 幂等键：同一 client_message_id 后端只执行一次（stream 中断 fallback 防重复执行）。 */
+  client_message_id?: string | null
 }
 
 /** /chat/stream_ndjson 统一事件（normalize 后由后端保证形状）。 */
